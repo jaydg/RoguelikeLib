@@ -119,16 +119,25 @@ struct SRect {
 
 struct SCell {
     char32_t glyph = U' ';
-    std::uint32_t rgb = default_text_colour;
+    std::uint32_t rgb : 24 = default_text_colour;
 
     // How the cell is drawn on top of its colour: bold as heavier text,
     // inverse with the colour as the background and the terminal's own
     // as the text
-    bool bold = false;
-    bool inverse = false;
+    bool bold : 1 = false;
+    bool inverse : 1 = false;
+    std::uint8_t reserved : 6 = 0;
 
-    bool operator==(const SCell&) const = default;
+    constexpr bool operator==(const SCell& other) const noexcept
+    {
+        return std::bit_cast<std::uint64_t>(*this) == std::bit_cast<std::uint64_t>(other);
+    }
 };
+
+static_assert(sizeof(SCell) == 8);
+static_assert(std::is_trivially_copyable_v<SCell>);
+static_assert(SCell{} == SCell{});
+static_assert(SCell{U'a', 0x123456, true, false} != SCell{U'a', 0x123456, false, false});
 
 class CScreen
 {

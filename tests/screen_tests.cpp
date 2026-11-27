@@ -165,6 +165,23 @@ void TestScreen()
     Check(small.At(2, 0).glyph == U'Q' && small.getCells()[2].inverse, "flat PutUnchecked writes directly by index");
     Check(small.getCells().size() == 3, "getCells returns span of screen cells");
 
+    // Packed SCell layout and equality
+    static_assert(sizeof(RL::SCell) == 8);
+    static_assert(std::is_trivially_copyable_v<RL::SCell>);
+    const RL::SCell cell_two_arg{U'a', 0xABCDEF};
+    const RL::SCell cell_four_arg{U'a', 0xABCDEF, false, false};
+    const RL::SCell cell_bold{U'a', 0xABCDEF, true, false};
+    const RL::SCell cell_inv{U'a', 0xABCDEF, false, true};
+    const RL::SCell cell_max_rgb{U'a', 0xFFFFFF, true, true};
+    Check(cell_two_arg == cell_four_arg, "2-arg and 4-arg SCell initialization match");
+    Check(cell_two_arg != cell_bold && cell_two_arg != cell_inv && cell_bold != cell_inv,
+          "SCell equality distinguishes bold and inverse flags");
+    Check(cell_max_rgb.glyph == U'a' && cell_max_rgb.rgb == 0xFFFFFF && cell_max_rgb.bold && cell_max_rgb.inverse,
+          "packed SCell preserves full 24-bit RGB and flags");
+    Check(RL::SCell{U'b', 0x123456} != RL::SCell{U'a', 0x123456} &&
+          RL::SCell{U'a', 0x123457} != RL::SCell{U'a', 0x123456},
+          "SCell equality distinguishes glyph and 24-bit RGB");
+
     screen.Put(1, 0, U'a', 0);
     screen.Resize(RL::Size(12, 3));
     Check(screen.At(1, 0).glyph == U'a', "resizing to the same size keeps the content");
