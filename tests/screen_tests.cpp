@@ -182,6 +182,20 @@ void TestScreen()
           RL::SCell{U'a', 0x123457} != RL::SCell{U'a', 0x123456},
           "SCell equality distinguishes glyph and 24-bit RGB");
 
+    // Analytical 256-color mapping across cube primaries, dark cutoff, grayscale ramp, and white
+    const auto check_256 = [](std::uint32_t rgb, std::string_view expected_seq, std::string_view desc) {
+        RL::CScreen s(RL::Size(2, 1));
+        s.Put(0, 0, U'X', rgb);
+        Check(s.Compose(false).find(expected_seq) != std::string::npos, desc);
+    };
+    check_256(0xFF0000, "\x1b[38;5;196m", "256-color maps red to 196");
+    check_256(0x00FF00, "\x1b[38;5;46m", "256-color maps green to 46");
+    check_256(0x0000FF, "\x1b[38;5;21m", "256-color maps blue to 21");
+    check_256(0x0A0A0A, "\x1b[38;5;16m", "256-color dark cutoff maps to 16");
+    check_256(0x808080, "\x1b[38;5;244m", "256-color mid-grey maps to ramp entry 244");
+    check_256(0x3B6327, "\x1b[38;5;238m", "256-color redmean chooses nearest gray");
+    check_256(0xFFFFFF, "\x1b[38;5;231m", "256-color white maps to cube entry 231");
+
     screen.Put(1, 0, U'a', 0);
     screen.Resize(RL::Size(12, 3));
     Check(screen.At(1, 0).glyph == U'a', "resizing to the same size keeps the content");

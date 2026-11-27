@@ -345,18 +345,27 @@ constexpr const _color_data _256colors[256] = {
     _color_data{238, 238, 238, 255 /*Grey93*/}
 };
 
-constexpr float _color_distance(int r, int g, int b, _color_data color)
+constexpr int _cube_index(int c)
 {
-    // approximate color distance using redmean
-    // (https://en.wikipedia.org/wiki/Color_difference)
-    const auto red_difference = (float)(color.r - r);
-    const auto green_difference = (float)(color.g - g);
-    const auto blue_difference = (float)(color.b - b);
-    const float red_average = (float)(r + color.r) / 2.0F;
-    return ((2 + (red_average / 256)) * (red_difference * red_difference)) +
-           (4 * (green_difference * green_difference)) +
-           ((2 + ((255 - red_average) / 256)) *
-            (blue_difference * blue_difference));
+    if (c < 48) {
+        return 0;
+    }
+
+    if (c <= 115) {
+        return 1;
+    }
+
+    return (c - 36) / 40;
+}
+
+constexpr int _color_distance_int(int r, int g, int b, _color_data color)
+{
+    // Exact integer form of redmean color distance (scaled by 512)
+    const int dr = static_cast<int>(color.r) - r;
+    const int dg = static_cast<int>(color.g) - g;
+    const int db = static_cast<int>(color.b) - b;
+    const int r_sum = r + static_cast<int>(color.r);
+    return (1024 + r_sum) * dr * dr + 2048 * dg * dg + (1534 - r_sum) * db * db;
 }
 
 constexpr int _find_closest_color_code(int r, int g, int b)
@@ -367,18 +376,32 @@ constexpr int _find_closest_color_code(int r, int g, int b)
         return _256colors[16].code;
     }
 
-    // we start at index 16, because colors 0 - 16 are system colors (terminal
-    // emulators often define custom values for these)
-    std::size_t best_index = 16;
+    // Redmean's blue weight depends on the candidate red value, so the
+    // nearest cube red cannot be chosen independently of the other channels.
+    // For each red, however, the nearest green and blue are independent.
+    const int green = _cube_index(g);
+    const int blue = _cube_index(b);
+    int best = 16 + 6 * green + blue;
+    int distance = _color_distance_int(r, g, b, _256colors[best]);
 
-    for (std::size_t i = best_index; i < 256; i++) {
-        if (_color_distance(r, g, b, _256colors[i]) <
-                _color_distance(r, g, b, _256colors[best_index])) {
-            best_index = i;
+    for (int red = 1; red < 6; ++red) {
+        const int candidate = 16 + 36 * red + 6 * green + blue;
+        const int d = _color_distance_int(r, g, b, _256colors[candidate]);
+        if (d < distance) {
+            best = candidate;
+            distance = d;
         }
     }
 
-    return _256colors[best_index].code;
+    for (int candidate = 232; candidate < 256; ++candidate) {
+        const int d = _color_distance_int(r, g, b, _256colors[candidate]);
+        if (d < distance) {
+            best = candidate;
+            distance = d;
+        }
+    }
+
+    return best;
 }
 
 constexpr void _hsl_to_rgb(float h, float s, float l, int& r, int& g, int& b)
