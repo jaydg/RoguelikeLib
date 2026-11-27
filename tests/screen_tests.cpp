@@ -196,6 +196,19 @@ void TestScreen()
     check_256(0x3B6327, "\x1b[38;5;238m", "256-color redmean chooses nearest gray");
     check_256(0xFFFFFF, "\x1b[38;5;231m", "256-color white maps to cube entry 231");
 
+    // 256-color mode deduplicates adjacent RGBs that map to the same palette code
+    RL::CScreen dedup_screen(RL::Size(4, 1));
+    dedup_screen.Put(0, 0, U'A', 0x0000FE);
+    dedup_screen.Put(1, 0, U'B', 0x0000FF);
+    const std::string dedup_256 = dedup_screen.Compose(false);
+    const std::size_t first_21 = dedup_256.find("\x1b[38;5;21m");
+    Check(first_21 != std::string::npos && dedup_256.find("\x1b[38;5;21m", first_21 + 1) == std::string::npos,
+          "256-color mode emits palette code 21 only once for adjacent 0x0000FE and 0x0000FF");
+    const std::string dedup_tc = dedup_screen.Compose(true);
+    Check(dedup_tc.find("\x1b[38;2;0;0;254m") != std::string::npos &&
+          dedup_tc.find("\x1b[38;2;0;0;255m") != std::string::npos,
+          "true-color mode still emits distinct 24-bit colours for 0x0000FE and 0x0000FF");
+
     screen.Put(1, 0, U'a', 0);
     screen.Resize(RL::Size(12, 3));
     Check(screen.At(1, 0).glyph == U'a', "resizing to the same size keeps the content");

@@ -534,6 +534,10 @@ public:
         std::size_t cursor_x = npos;
         std::size_t cursor_y = npos;
 
+        const auto resolve_colour = [true_color](std::uint32_t rgb) -> std::uint32_t {
+            return true_color ? rgb : static_cast<std::uint32_t>(stc::rgb_fg(rgb).code);
+        };
+
         const auto emit_cell = [&](std::size_t x, std::size_t y, const SCell & cell) {
             if (cursor_y != y || cursor_x != x) {
                 bool coalesced = false;
@@ -545,7 +549,7 @@ public:
                         const SCell& gap = cells[y * size.x + gx];
 
                         if (gap.glyph < U' ' || gap.glyph >= 0x7F || gap.bold != bold || gap.inverse != inverse ||
-                                ((gap.glyph != U' ' || gap.inverse) && gap.rgb != current)) {
+                                ((gap.glyph != U' ' || gap.inverse) && (!current || resolve_colour(gap.rgb) != *current))) {
                             coalesced = false;
                             break;
                         }
@@ -570,7 +574,9 @@ public:
 
             // An inverse space is a filled cell, so it needs its colour
             // even though no glyph is written
-            const bool need_colour = (cell.glyph != U' ' || cell.inverse) && cell.rgb != current;
+            const bool has_colour = (cell.glyph != U' ' || cell.inverse);
+            const std::uint32_t resolved = has_colour ? resolve_colour(cell.rgb) : 0;
+            const bool need_colour = has_colour && (!current || resolved != *current);
 
             if (bold_changed || inverse_changed || need_colour) {
                 char buf[40];
@@ -627,10 +633,10 @@ public:
                     } else {
                         *p++ = '5';
                         *p++ = ';';
-                        p = AppendByte(p, static_cast<unsigned>(stc::rgb_fg(cell.rgb).code));
+                        p = AppendByte(p, static_cast<unsigned>(resolved));
                     }
 
-                    current = cell.rgb;
+                    current = resolved;
                 }
 
                 *p++ = 'm';
