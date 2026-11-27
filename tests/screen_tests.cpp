@@ -77,6 +77,17 @@ void TestScreen()
     Check(delta_grid_256.find("\x1b[10;12H") != std::string::npos &&
           delta_grid_256.find("\x1b[38;5;21m") != std::string::npos, "256-color sequence formatted accurately");
 
+    // Buffer-reusing Compose overload
+    std::string reuse_buf;
+    small.Compose(reuse_buf, true);
+    Check(reuse_buf == frame, "buffer-reusing Compose matches string-returning Compose");
+    const std::size_t cap_after_first = reuse_buf.capacity();
+    small.Compose(reuse_buf, true, &small);
+    Check(reuse_buf.empty() && reuse_buf.capacity() >= cap_after_first && reuse_buf.capacity() > 0,
+          "unchanged incremental Compose clears buffer while retaining capacity");
+    next_grid.Compose(reuse_buf, true);
+    Check(reuse_buf == next_grid.Compose(true), "reusing buffer across Compose calls overwrites previous content");
+
     // getClip and PutUnchecked tests
     Check(!small.getClip().has_value(), "getClip returns nullopt initially");
     small.setClip(RL::SRect{RL::Position(0, 0), RL::Size(2, 1)});

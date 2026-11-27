@@ -516,15 +516,22 @@ public:
     // to be written at once; bold and inverse likewise, as escape sequences
     // of their own. When a previous displayed screen is supplied, only
     // changed cells are emitted; a size change forces a complete redraw.
-    [[nodiscard]] std::string Compose(bool true_color, const CScreen* previous = nullptr) const
+    void Compose(std::string& out, bool true_color, const CScreen* previous = nullptr) const
     {
+        out.clear();
+
         if (previous && previous->size == size && previous->cells == cells) {
-            return {};
+        return;
+    }
+
+    const bool incremental = previous && previous->size == size;
+    const std::size_t reserve_bytes = incremental ? (size.x * size.y * 3 + 64) :
+                                      (size.x * size.y * (true_color ? 12 : 6) + 64);
+
+        if (out.capacity() < reserve_bytes) {
+            out.reserve(reserve_bytes);
         }
 
-        const bool incremental = previous && previous->size == size;
-        std::string out;
-        out.reserve(size.x * size.y * 3 + 64);
         out += "\x1b[?2026h";
 
         std::optional<std::uint32_t> current;
@@ -532,10 +539,10 @@ public:
         bool inverse = false;
 
         for (std::size_t y = 0; y < size.y; ++y) {
-            bool contiguous = false;
-            const std::size_t row_start = y * size.x;
+        bool contiguous = false;
+        const std::size_t row_start = y * size.x;
 
-            for (std::size_t x = 0; x < size.x; ++x) {
+        for (std::size_t x = 0; x < size.x; ++x) {
                 const SCell& cell = cells[row_start + x];
 
                 if (incremental && cell == previous->cells[row_start + x]) {
@@ -586,7 +593,12 @@ public:
         }
 
         out += "\x1b[0m\x1b[?2026l";
+    }
 
+    [[nodiscard]] std::string Compose(bool true_color, const CScreen* previous = nullptr) const
+    {
+        std::string out;
+        Compose(out, true_color, previous);
         return out;
     }
 };
