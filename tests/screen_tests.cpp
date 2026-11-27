@@ -59,9 +59,31 @@ void TestScreen()
     Check(frame.starts_with("\x1b[?2026h"), "frame starts with DEC 2026 synchronized output begin");
     Check(frame.ends_with("\x1b[0m\x1b[?2026l"), "frame ends with reset and DEC 2026 synchronized output end");
     Check(frame.find("\xE2\x99\xA3") != std::string::npos, "glyphs go out as UTF-8");
-    Check(frame.find("\x1b[38;2;0;255;0m") != std::string::npos, "24-bit colour");
-    Check(frame.find("\x1b[1m") != std::string::npos, "bold escape sequence emitted");
-    Check(small.Compose(false).find("\x1b[38;5;") != std::string::npos, "256 colours");
+    Check(frame.find("\x1b[1;38;2;0;255;0m") != std::string::npos, "bold and 24-bit colour combined into one SGR sequence");
+    Check(small.Compose(false).find("\x1b[1;38;5;") != std::string::npos, "256 colours");
+
+    // Combined SGR and targeted attribute off-codes (22/27) preserve foreground colour
+    RL::CScreen sgr_screen(RL::Size(5, 1));
+    sgr_screen.Put(0, 0, U'A', 0x112233, false, false);
+    sgr_screen.Put(1, 0, U'B', 0x112233, true, false);
+    sgr_screen.Put(2, 0, U'C', 0x112233, false, false);
+    const std::string bold_cycle = sgr_screen.Compose(true);
+    Check(bold_cycle.find("\x1b[38;2;17;34;51mA\x1b[1mB\x1b[22mC") != std::string::npos,
+          "bold on/off with same colour emits 1m/22m without resetting or re-emitting colour");
+
+    RL::CScreen inv_screen(RL::Size(4, 1));
+    inv_screen.Put(0, 0, U'A', 0x445566, false, true);
+    inv_screen.Put(1, 0, U'B', 0x445566, false, false);
+    const std::string inv_cycle = inv_screen.Compose(true);
+    Check(inv_cycle.find("\x1b[7;38;2;68;85;102mA\x1b[27mB") != std::string::npos,
+          "inverse off with same colour emits 27m without re-emitting colour");
+
+    RL::CScreen both_screen(RL::Size(3, 1));
+    both_screen.Put(0, 0, U'A', 0x778899, true, true);
+    both_screen.Put(1, 0, U'B', 0x778899, false, false);
+    const std::string both_cycle = both_screen.Compose(true);
+    Check(both_cycle.find("\x1b[1;7;38;2;119;136;153mA\x1b[22;27mB") != std::string::npos,
+          "bold+inverse off emits combined 22;27m without resetting colour");
 
     // Incremental compose when unchanged returns empty string
     Check(small.Compose(true, &small).empty(), "identical previous screen emits empty compose string");

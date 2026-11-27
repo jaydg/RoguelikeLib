@@ -259,42 +259,6 @@ private:
         out.append(buf, static_cast<std::size_t>(p - buf));
     }
 
-    static void AppendTrueColor(std::string& out, std::uint32_t rgb)
-    {
-        char buf[24];
-        char* p = buf;
-        *p++ = '\x1b';
-        *p++ = '[';
-        *p++ = '3';
-        *p++ = '8';
-        *p++ = ';';
-        *p++ = '2';
-        *p++ = ';';
-        p = AppendByte(p, (rgb >> 16) & 0xFF);
-        *p++ = ';';
-        p = AppendByte(p, (rgb >> 8) & 0xFF);
-        *p++ = ';';
-        p = AppendByte(p, rgb & 0xFF);
-        *p++ = 'm';
-        out.append(buf, static_cast<std::size_t>(p - buf));
-    }
-
-    static void Append256Color(std::string& out, int code)
-    {
-        char buf[16];
-        char* p = buf;
-        *p++ = '\x1b';
-        *p++ = '[';
-        *p++ = '3';
-        *p++ = '8';
-        *p++ = ';';
-        *p++ = '5';
-        *p++ = ';';
-        p = AppendByte(p, static_cast<unsigned>(code));
-        *p++ = 'm';
-        out.append(buf, static_cast<std::size_t>(p - buf));
-    }
-
 public:
     CScreen() = default;
 
@@ -555,37 +519,76 @@ public:
                     contiguous = true;
                 }
 
-                if (cell.bold != bold || cell.inverse != inverse) {
-                    // An attribute taken off has to be reset, and a reset
-                    // takes the colour with it, so that starts over below
-                    if (!cell.bold || !cell.inverse) {
-                        out += "\x1b[0m";
-                        current.reset();
-                        bold = false;
-                        inverse = false;
-                    }
-
-                    if (cell.bold) {
-                        out += "\x1b[1m";
-                        bold = true;
-                    }
-
-                    if (cell.inverse) {
-                        out += "\x1b[7m";
-                        inverse = true;
-                    }
-                }
+                const bool bold_changed = (cell.bold != bold);
+                const bool inverse_changed = (cell.inverse != inverse);
 
                 // An inverse space is a filled cell, so it needs its colour
                 // even though no glyph is written
-                if ((cell.glyph != U' ' || cell.inverse) && cell.rgb != current) {
-                    if (true_color) {
-                        AppendTrueColor(out, cell.rgb);
-                    } else {
-                        Append256Color(out, stc::rgb_fg(cell.rgb).code);
+                const bool need_colour = (cell.glyph != U' ' || cell.inverse) && cell.rgb != current;
+
+                if (bold_changed || inverse_changed || need_colour) {
+                    char buf[40];
+                    char* p = buf;
+                    *p++ = '\x1b';
+                    *p++ = '[';
+                    bool sep = false;
+
+                    if (bold_changed) {
+                        if (cell.bold) {
+                            *p++ = '1';
+                        } else {
+                            *p++ = '2';
+                            *p++ = '2';
+                        }
+
+                        bold = cell.bold;
+                        sep = true;
                     }
 
-                    current = cell.rgb;
+                    if (inverse_changed) {
+                        if (sep) {
+                            *p++ = ';';
+                        }
+
+                        if (cell.inverse) {
+                            *p++ = '7';
+                        } else {
+                            *p++ = '2';
+                            *p++ = '7';
+                        }
+
+                        inverse = cell.inverse;
+                        sep = true;
+                    }
+
+                    if (need_colour) {
+                        if (sep) {
+                            *p++ = ';';
+                        }
+
+                        *p++ = '3';
+                        *p++ = '8';
+                        *p++ = ';';
+
+                        if (true_color) {
+                            *p++ = '2';
+                            *p++ = ';';
+                            p = AppendByte(p, (cell.rgb >> 16) & 0xFF);
+                            *p++ = ';';
+                            p = AppendByte(p, (cell.rgb >> 8) & 0xFF);
+                            *p++ = ';';
+                            p = AppendByte(p, cell.rgb & 0xFF);
+                        } else {
+                            *p++ = '5';
+                            *p++ = ';';
+                            p = AppendByte(p, static_cast<unsigned>(stc::rgb_fg(cell.rgb).code));
+                        }
+
+                        current = cell.rgb;
+                    }
+
+                    *p++ = 'm';
+                    out.append(buf, static_cast<std::size_t>(p - buf));
                 }
 
                 AppendUTF8(out, cell.glyph);
