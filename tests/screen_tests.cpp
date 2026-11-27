@@ -66,6 +66,17 @@ void TestScreen()
     // Incremental compose when unchanged returns empty string
     Check(small.Compose(true, &small).empty(), "identical previous screen emits empty compose string");
 
+    // Direct integer formatting for 1-, 2-, 3-digit RGB channels, 256-color, and multi-digit cursor moves
+    RL::CScreen prev_grid(RL::Size(12, 10));
+    RL::CScreen next_grid(RL::Size(12, 10));
+    next_grid.Put(11, 9, U'X', 0x0009FF);
+    const std::string delta_grid = next_grid.Compose(true, &prev_grid);
+    Check(delta_grid.find("\x1b[10;12H") != std::string::npos, "multi-digit cursor coordinates formatted accurately");
+    Check(delta_grid.find("\x1b[38;2;0;9;255m") != std::string::npos, "1-, 2-, and 3-digit RGB channels formatted accurately");
+    const std::string delta_grid_256 = next_grid.Compose(false, &prev_grid);
+    Check(delta_grid_256.find("\x1b[10;12H") != std::string::npos &&
+          delta_grid_256.find("\x1b[38;5;21m") != std::string::npos, "256-color sequence formatted accurately");
+
     // getClip and PutUnchecked tests
     Check(!small.getClip().has_value(), "getClip returns nullopt initially");
     small.setClip(RL::SRect{RL::Position(0, 0), RL::Size(2, 1)});

@@ -222,6 +222,79 @@ private:
         }
     }
 
+    // Writes decimal digits of an unsigned integer and returns the pointer past them
+    static char* AppendUInt(char* dst, std::size_t value) noexcept
+    {
+        return std::to_chars(dst, dst + 20, value).ptr;
+    }
+
+    // Fast decimal writer for 0..255
+    static char* AppendByte(char* dst, unsigned value) noexcept
+    {
+        if (value >= 100) {
+            *dst++ = static_cast<char>('0' + value / 100);
+            value %= 100;
+            *dst++ = static_cast<char>('0' + value / 10);
+            *dst++ = static_cast<char>('0' + value % 10);
+        } else if (value >= 10) {
+            *dst++ = static_cast<char>('0' + value / 10);
+            *dst++ = static_cast<char>('0' + value % 10);
+        } else {
+            *dst++ = static_cast<char>('0' + value);
+        }
+
+        return dst;
+    }
+
+    static void AppendCursorMove(std::string& out, std::size_t row_1based, std::size_t col_1based)
+    {
+        char buf[48];
+        char* p = buf;
+        *p++ = '\x1b';
+        *p++ = '[';
+        p = AppendUInt(p, row_1based);
+        *p++ = ';';
+        p = AppendUInt(p, col_1based);
+        *p++ = 'H';
+        out.append(buf, static_cast<std::size_t>(p - buf));
+    }
+
+    static void AppendTrueColor(std::string& out, std::uint32_t rgb)
+    {
+        char buf[24];
+        char* p = buf;
+        *p++ = '\x1b';
+        *p++ = '[';
+        *p++ = '3';
+        *p++ = '8';
+        *p++ = ';';
+        *p++ = '2';
+        *p++ = ';';
+        p = AppendByte(p, (rgb >> 16) & 0xFF);
+        *p++ = ';';
+        p = AppendByte(p, (rgb >> 8) & 0xFF);
+        *p++ = ';';
+        p = AppendByte(p, rgb & 0xFF);
+        *p++ = 'm';
+        out.append(buf, static_cast<std::size_t>(p - buf));
+    }
+
+    static void Append256Color(std::string& out, int code)
+    {
+        char buf[16];
+        char* p = buf;
+        *p++ = '\x1b';
+        *p++ = '[';
+        *p++ = '3';
+        *p++ = '8';
+        *p++ = ';';
+        *p++ = '5';
+        *p++ = ';';
+        p = AppendByte(p, static_cast<unsigned>(code));
+        *p++ = 'm';
+        out.append(buf, static_cast<std::size_t>(p - buf));
+    }
+
 public:
     CScreen() = default;
 
@@ -471,7 +544,7 @@ public:
                 }
 
                 if (!contiguous) {
-                    std::format_to(std::back_inserter(out), "\x1b[{};{}H", y + 1, x + 1);
+                    AppendCursorMove(out, y + 1, x + 1);
                     contiguous = true;
                 }
 
@@ -500,10 +573,9 @@ public:
                 // even though no glyph is written
                 if ((cell.glyph != U' ' || cell.inverse) && cell.rgb != current) {
                     if (true_color) {
-                        std::format_to(std::back_inserter(out), "\x1b[38;2;{};{};{}m",
-                                       (cell.rgb >> 16) & 0xFF, (cell.rgb >> 8) & 0xFF, cell.rgb & 0xFF);
+                        AppendTrueColor(out, cell.rgb);
                     } else {
-                        std::format_to(std::back_inserter(out), "\x1b[38;5;{}m", stc::rgb_fg(cell.rgb).code);
+                        Append256Color(out, stc::rgb_fg(cell.rgb).code);
                     }
 
                     current = cell.rgb;
