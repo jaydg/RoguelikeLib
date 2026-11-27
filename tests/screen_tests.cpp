@@ -85,6 +85,49 @@ void TestScreen()
     Check(both_cycle.find("\x1b[1;7;38;2;119;136;153mA\x1b[22;27mB") != std::string::npos,
           "bold+inverse off emits combined 22;27m without resetting colour");
 
+    // Trailing blanks EL (\x1b[K) and cursor movement optimizations
+    RL::CScreen wide_screen(RL::Size(20, 2));
+    wide_screen.Put(0, 0, U'H', 0xABCDEF);
+    wide_screen.Put(1, 0, U'i', 0xABCDEF);
+    wide_screen.Put(0, 1, U'!', 0xABCDEF);
+    const std::string wide_frame = wide_screen.Compose(true);
+    Check(wide_frame.find("\x1b[H\x1b[38;2;171;205;239mHi\x1b[18X") != std::string::npos,
+          "full redraw uses \\x1b[H for (0,0) and bounded erase for trailing blanks");
+    Check(wide_frame.find("\x1b[2;H!\x1b[19X") != std::string::npos,
+          "full redraw uses \\x1b[2;H for row 2 col 1 and bounded erase for trailing blanks");
+
+    RL::CScreen inv_wide(RL::Size(20, 1));
+    inv_wide.Put(0, 0, U'X', 0xFFFFFF, false, true);
+    const std::string inv_wide_frame = inv_wide.Compose(true);
+    Check(inv_wide_frame.find("X\x1b[27m\x1b[19X") != std::string::npos,
+          "inverse cell before trailing blanks resets inverse with 27m before bounded erase");
+
+    // Incremental short gap coalescing and CUF (\x1b[<dx>C)
+    RL::CScreen gap_prev(RL::Size(12, 1));
+    RL::CScreen gap_next(RL::Size(12, 1));
+
+    for (std::size_t x = 0; x < 10; ++x) {
+        const char32_t ch = static_cast<char32_t>(U'A' + x);
+        gap_prev.Put(x, 0, ch, 0x112233);
+        gap_next.Put(x, 0, ch, 0x112233);
+    }
+
+    gap_next.Put(0, 0, U'X', 0x112233);
+    gap_next.Put(3, 0, U'Y', 0x112233); // gap of 2 ('B', 'C') -> coalesced
+    gap_next.Put(9, 0, U'Z', 0x112233); // gap of 5 ('E'..'I') -> \x1b[5C
+    const std::string gap_delta = gap_next.Compose(true, &gap_prev);
+    Check(gap_delta.find("XBCY\x1b[5CZ") != std::string::npos,
+          "incremental update coalesces short ASCII gaps and uses CUF for longer gaps");
+
+    // Incremental update clearing trailing text emits \x1b[K
+    RL::CScreen clear_prev(RL::Size(20, 1));
+    clear_prev.Print(0, 0, "Hello world!");
+    RL::CScreen clear_next(RL::Size(20, 1));
+    clear_next.Print(0, 0, "Hi");
+    const std::string clear_delta = clear_next.Compose(true, &clear_prev);
+    Check(clear_delta.find("\x1b[18X") != std::string::npos && clear_delta.find("          ") == std::string::npos,
+          "incremental clearing of trailing row cells uses bounded erase");
+
     // Incremental compose when unchanged returns empty string
     Check(small.Compose(true, &small).empty(), "identical previous screen emits empty compose string");
 

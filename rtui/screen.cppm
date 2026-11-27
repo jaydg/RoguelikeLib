@@ -246,17 +246,37 @@ private:
         return dst;
     }
 
-    static void AppendCursorMove(std::string& out, std::size_t row_1based, std::size_t col_1based)
+    static void MoveCursor(std::string& out, std::size_t& cursor_x, std::size_t& cursor_y, std::size_t x, std::size_t y)
     {
         char buf[48];
         char* p = buf;
         *p++ = '\x1b';
         *p++ = '[';
-        p = AppendUInt(p, row_1based);
-        *p++ = ';';
-        p = AppendUInt(p, col_1based);
-        *p++ = 'H';
+
+        if (cursor_y == y && cursor_x < x) {
+            const std::size_t dx = x - cursor_x;
+
+            if (dx > 1) {
+                p = AppendUInt(p, dx);
+            }
+
+            *p++ = 'C';
+        } else if (x == 0 && y == 0) {
+            *p++ = 'H';
+        } else if (x == 0) {
+            p = AppendUInt(p, y + 1);
+            *p++ = ';';
+            *p++ = 'H';
+        } else {
+            p = AppendUInt(p, y + 1);
+            *p++ = ';';
+            p = AppendUInt(p, x + 1);
+            *p++ = 'H';
+        }
+
         out.append(buf, static_cast<std::size_t>(p - buf));
+        cursor_x = x;
+        cursor_y = y;
     }
 
 public:
@@ -501,97 +521,184 @@ public:
         std::optional<std::uint32_t> current;
         bool bold = false;
         bool inverse = false;
+        constexpr std::size_t npos = std::numeric_limits<std::size_t>::max();
+        std::size_t cursor_x = npos;
+        std::size_t cursor_y = npos;
+
+        const auto emit_cell = [&](std::size_t x, std::size_t y, const SCell & cell) {
+            if (cursor_y != y || cursor_x != x) {
+                bool coalesced = false;
+
+                if (incremental && cursor_y == y && cursor_x < x && x - cursor_x <= 4) {
+                    coalesced = true;
+
+                    for (std::size_t gx = cursor_x; gx < x; ++gx) {
+                        const SCell& gap = cells[y * size.x + gx];
+
+                        if (gap.glyph < U' ' || gap.glyph >= 0x7F || gap.bold != bold || gap.inverse != inverse ||
+                                ((gap.glyph != U' ' || gap.inverse) && gap.rgb != current)) {
+                            coalesced = false;
+                            break;
+                        }
+                    }
+
+                    if (coalesced) {
+                        for (std::size_t gx = cursor_x; gx < x; ++gx) {
+                            out += static_cast<char>(cells[y * size.x + gx].glyph);
+                        }
+
+                        cursor_x = x;
+                    }
+                }
+
+                if (!coalesced) {
+                    MoveCursor(out, cursor_x, cursor_y, x, y);
+                }
+            }
+
+            const bool bold_changed = (cell.bold != bold);
+            const bool inverse_changed = (cell.inverse != inverse);
+
+            // An inverse space is a filled cell, so it needs its colour
+            // even though no glyph is written
+            const bool need_colour = (cell.glyph != U' ' || cell.inverse) && cell.rgb != current;
+
+            if (bold_changed || inverse_changed || need_colour) {
+                char buf[40];
+                char* p = buf;
+                *p++ = '\x1b';
+                *p++ = '[';
+                bool sep = false;
+
+                if (bold_changed) {
+                    if (cell.bold) {
+                        *p++ = '1';
+                    } else {
+                        *p++ = '2';
+                        *p++ = '2';
+                    }
+
+                    bold = cell.bold;
+                    sep = true;
+                }
+
+                if (inverse_changed) {
+                    if (sep) {
+                        *p++ = ';';
+                    }
+
+                    if (cell.inverse) {
+                        *p++ = '7';
+                    } else {
+                        *p++ = '2';
+                        *p++ = '7';
+                    }
+
+                    inverse = cell.inverse;
+                    sep = true;
+                }
+
+                if (need_colour) {
+                    if (sep) {
+                        *p++ = ';';
+                    }
+
+                    *p++ = '3';
+                    *p++ = '8';
+                    *p++ = ';';
+
+                    if (true_color) {
+                        *p++ = '2';
+                        *p++ = ';';
+                        p = AppendByte(p, (cell.rgb >> 16) & 0xFF);
+                        *p++ = ';';
+                        p = AppendByte(p, (cell.rgb >> 8) & 0xFF);
+                        *p++ = ';';
+                        p = AppendByte(p, cell.rgb & 0xFF);
+                    } else {
+                        *p++ = '5';
+                        *p++ = ';';
+                        p = AppendByte(p, static_cast<unsigned>(stc::rgb_fg(cell.rgb).code));
+                    }
+
+                    current = cell.rgb;
+                }
+
+                *p++ = 'm';
+                out.append(buf, static_cast<std::size_t>(p - buf));
+            }
+
+            AppendUTF8(out, cell.glyph);
+            cursor_x = x + 1;
+        };
 
         for (std::size_t y = 0; y < size.y; ++y) {
-        bool contiguous = false;
         const std::size_t row_start = y * size.x;
+        std::size_t trim_end = size.x;
 
-        for (std::size_t x = 0; x < size.x; ++x) {
+        while (trim_end > 0) {
+                const SCell& tail = cells[row_start + trim_end - 1];
+
+                if (tail.glyph != U' ' || tail.inverse) {
+                    break;
+                }
+
+                --trim_end;
+            }
+
+            for (std::size_t x = 0; x < trim_end; ++x) {
                 const SCell& cell = cells[row_start + x];
 
                 if (incremental && cell == previous->cells[row_start + x]) {
-                    contiguous = false;
                     continue;
                 }
 
-                if (!contiguous) {
-                    AppendCursorMove(out, y + 1, x + 1);
-                    contiguous = true;
+                emit_cell(x, y, cell);
+            }
+
+            if (trim_end < size.x) {
+                std::size_t trailing_to_emit = size.x - trim_end;
+
+                if (incremental) {
+                    trailing_to_emit = 0;
+
+                    for (std::size_t x = trim_end; x < size.x; ++x) {
+                        if (cells[row_start + x] != previous->cells[row_start + x]) {
+                            ++trailing_to_emit;
+                        }
+                    }
                 }
 
-                const bool bold_changed = (cell.bold != bold);
-                const bool inverse_changed = (cell.inverse != inverse);
+                if (trailing_to_emit > (inverse ? 8u : 3u)) {
+                    if (cursor_y != y || cursor_x != trim_end) {
+                        MoveCursor(out, cursor_x, cursor_y, trim_end, y);
+                    }
 
-                // An inverse space is a filled cell, so it needs its colour
-                // even though no glyph is written
-                const bool need_colour = (cell.glyph != U' ' || cell.inverse) && cell.rgb != current;
+                    if (inverse) {
+                        out += "\x1b[27m";
+                        inverse = false;
+                    }
 
-                if (bold_changed || inverse_changed || need_colour) {
-                    char buf[40];
+                    // ECH is bounded by this screen's width, unlike EL,
+                    // which would erase the rest of a wider terminal.
+                    char buf[24];
                     char* p = buf;
                     *p++ = '\x1b';
                     *p++ = '[';
-                    bool sep = false;
-
-                    if (bold_changed) {
-                        if (cell.bold) {
-                            *p++ = '1';
-                        } else {
-                            *p++ = '2';
-                            *p++ = '2';
-                        }
-
-                        bold = cell.bold;
-                        sep = true;
-                    }
-
-                    if (inverse_changed) {
-                        if (sep) {
-                            *p++ = ';';
-                        }
-
-                        if (cell.inverse) {
-                            *p++ = '7';
-                        } else {
-                            *p++ = '2';
-                            *p++ = '7';
-                        }
-
-                        inverse = cell.inverse;
-                        sep = true;
-                    }
-
-                    if (need_colour) {
-                        if (sep) {
-                            *p++ = ';';
-                        }
-
-                        *p++ = '3';
-                        *p++ = '8';
-                        *p++ = ';';
-
-                        if (true_color) {
-                            *p++ = '2';
-                            *p++ = ';';
-                            p = AppendByte(p, (cell.rgb >> 16) & 0xFF);
-                            *p++ = ';';
-                            p = AppendByte(p, (cell.rgb >> 8) & 0xFF);
-                            *p++ = ';';
-                            p = AppendByte(p, cell.rgb & 0xFF);
-                        } else {
-                            *p++ = '5';
-                            *p++ = ';';
-                            p = AppendByte(p, static_cast<unsigned>(stc::rgb_fg(cell.rgb).code));
-                        }
-
-                        current = cell.rgb;
-                    }
-
-                    *p++ = 'm';
+                    p = AppendUInt(p, size.x - trim_end);
+                    *p++ = 'X';
                     out.append(buf, static_cast<std::size_t>(p - buf));
-                }
+                } else if (trailing_to_emit > 0) {
+                    for (std::size_t x = trim_end; x < size.x; ++x) {
+                        const SCell& cell = cells[row_start + x];
 
-                AppendUTF8(out, cell.glyph);
+                        if (incremental && cell == previous->cells[row_start + x]) {
+                            continue;
+                        }
+
+                        emit_cell(x, y, cell);
+                    }
+                }
             }
         }
 
