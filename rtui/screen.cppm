@@ -452,6 +452,7 @@ public:
         const bool incremental = previous && previous->size == size;
         std::string out;
         out.reserve(size.x * size.y * 3 + 64);
+        out += "\x1b[?2026h";
 
         std::optional<std::uint32_t> current;
         bool bold = false;
@@ -504,6 +505,7 @@ public:
                     } else {
                         std::format_to(std::back_inserter(out), "\x1b[38;5;{}m", stc::rgb_fg(cell.rgb).code);
                     }
+
                     current = cell.rgb;
                 }
 
@@ -511,7 +513,7 @@ public:
             }
         }
 
-        out += "\x1b[0m";
+        out += "\x1b[0m\x1b[?2026l";
 
         return out;
     }

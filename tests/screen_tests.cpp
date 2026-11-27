@@ -56,6 +56,8 @@ void TestScreen()
     RL::CScreen small(RL::Size(3, 1));
     small.Put(0, 0, U'♣', 0x00FF00, true, false);
     const std::string frame = small.Compose(true);
+    Check(frame.starts_with("\x1b[?2026h"), "frame starts with DEC 2026 synchronized output begin");
+    Check(frame.ends_with("\x1b[0m\x1b[?2026l"), "frame ends with reset and DEC 2026 synchronized output end");
     Check(frame.find("\xE2\x99\xA3") != std::string::npos, "glyphs go out as UTF-8");
     Check(frame.find("\x1b[38;2;0;255;0m") != std::string::npos, "24-bit colour");
     Check(frame.find("\x1b[1m") != std::string::npos, "bold escape sequence emitted");
@@ -195,9 +197,9 @@ void TestCamera()
     // DrawMap with direct SCell return (without std::optional wrapping)
     RL::CScreen direct_screen(RL::Size(4, 4));
     RL::DrawMap(direct_screen, RL::Size(2, 2), RL::SRect{RL::Position(1, 1), RL::Size(2, 2)}, RL::Position(0, 0),
-                [](RL::Position p) -> RL::SCell {
-                    return RL::SCell{p.x == 0 ? U'#' : U'.', 0xFFFFFF};
-                });
+    [](RL::Position p) -> RL::SCell {
+        return RL::SCell{p.x == 0 ? U'#' : U'.', 0xFFFFFF};
+    });
     Check(direct_screen.At(1, 1).glyph == U'#' && direct_screen.At(2, 1).glyph == U'.', "DrawMap works with direct SCell return type");
 
     // DrawMap respecting active screen clipping
@@ -221,20 +223,20 @@ void TestCamera()
     no_overlap_screen.setClip(RL::SRect{RL::Position(0, 0), RL::Size(2, 2)});
     std::size_t asked_clipped = 0;
     RL::DrawMap(no_overlap_screen, RL::Size(10, 10), RL::SRect{RL::Position(5, 5), RL::Size(3, 3)}, RL::Position(0, 0),
-                [&](RL::Position) -> RL::SCell {
-                    ++asked_clipped;
-                    return RL::SCell{U'X', 0xFFFFFF};
-                });
+    [&](RL::Position) -> RL::SCell {
+        ++asked_clipped;
+        return RL::SCell{U'X', 0xFFFFFF};
+    });
     Check(asked_clipped == 0, "DrawMap exits immediately when clip does not intersect area");
 
     RL::CScreen partial_clip_screen(RL::Size(10, 10));
     partial_clip_screen.setClip(RL::SRect{RL::Position(2, 2), RL::Size(2, 2)});
     std::size_t asked_partial = 0;
     RL::DrawMap(partial_clip_screen, RL::Size(10, 10), RL::SRect{RL::Position(1, 1), RL::Size(3, 3)}, RL::Position(0, 0),
-                [&](RL::Position) -> RL::SCell {
-                    ++asked_partial;
-                    return RL::SCell{U'P', 0xFFFFFF};
-                });
+    [&](RL::Position) -> RL::SCell {
+        ++asked_partial;
+        return RL::SCell{U'P', 0xFFFFFF};
+    });
     Check(asked_partial == 4, "DrawMap only queries visible cells in clip intersection");
     Check(partial_clip_screen.At(2, 2).glyph == U'P' && partial_clip_screen.At(3, 3).glyph == U'P' &&
           partial_clip_screen.At(1, 1).glyph == U' ', "partial clip draws exactly in intersection");
