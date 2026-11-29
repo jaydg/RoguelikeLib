@@ -28,6 +28,7 @@ void TestDoubleDoors();
 void TestBuildingInterior();
 void TestSimpleCity();
 void TestScreen();
+void TestComposeReplay();
 void TestCamera();
 void TestRectangles();
 void TestWindowManager();
@@ -82,6 +83,7 @@ int main(int argc, char* argv[])
         {"BuildingInterior", TestBuildingInterior},
         {"SimpleCity", TestSimpleCity},
         {"Screen", TestScreen},
+        {"ComposeReplay", TestComposeReplay},
         {"Camera", TestCamera},
         {"Rectangles", TestRectangles},
         {"WindowManager", TestWindowManager},
