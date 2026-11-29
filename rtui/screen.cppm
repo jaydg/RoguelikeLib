@@ -128,8 +128,16 @@ struct SCell {
     bool inverse : 1 = false;
     std::uint8_t reserved : 6 = 0;
 
+    // At run time all eight bytes at once. Clang cannot bit_cast a type
+    // with bit-fields in a constant expression, so there the fields are
+    // compared one by one, which comes to the same.
     constexpr bool operator==(const SCell& other) const noexcept
     {
+        if (std::is_constant_evaluated()) {
+            return glyph == other.glyph && rgb == other.rgb && bold == other.bold && inverse == other.inverse &&
+                   reserved == other.reserved;
+        }
+
         return std::bit_cast<std::uint64_t>(*this) == std::bit_cast<std::uint64_t>(other);
     }
 };
