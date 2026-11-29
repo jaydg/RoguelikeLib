@@ -292,6 +292,12 @@ termios original_mode{};
 volatile sig_atomic_t raw_mode = 0;
 volatile sig_atomic_t resized = 0;
 
+// How often the terminal changed size, for whoever keeps what it shows: a
+// terminal that is resized may show anything after, its lines reflowed or
+// cleared. Lock-free, and so safe to count from the signal handler.
+std::atomic<unsigned> resizes{0};
+static_assert(std::atomic<unsigned>::is_always_lock_free);
+
 // Puts the terminal back the way it was found. Safe to call more than once,
 // and from a signal handler.
 void RestoreTerminal()
@@ -312,6 +318,7 @@ void RestoreAtExit()
 void OnResize(int)
 {
     resized = 1;
+    resizes.fetch_add(1, std::memory_order_relaxed);
 }
 
 // Restores the terminal, then lets the signal do what it would have done
@@ -559,6 +566,17 @@ public:
         if (!WriteAll(text)) {
             throw std::system_error(errno, std::generic_category(), "writing to the terminal");
         }
+    }
+
+    // How often the terminal has changed size so far. A change means that
+    // what it shows is no longer known; in the browser it never changes.
+    [[nodiscard]] unsigned getResizeCount() const noexcept
+    {
+#ifndef __EMSCRIPTEN__
+        return resizes.load(std::memory_order_relaxed);
+#else
+        return 0;
+#endif
     }
 
     // Waits for the next key. A resize is reported as a key of its own,
