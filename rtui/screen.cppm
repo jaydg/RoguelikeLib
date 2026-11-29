@@ -511,13 +511,41 @@ public:
     // changed cells are emitted; a size change forces a complete redraw.
     void Compose(std::string& out, bool true_color, const CScreen* previous = nullptr) const
     {
+        if (previous) {
+            Compose(out, true_color, previous->size, previous->cells);
+        } else {
+            ComposeOver(out, true_color, nullptr);
+        }
+    }
+
+    // The same, with what the terminal shows given as the cells of a screen
+    // of a size, e.g. as kept by a CDisplay: cells of another size, or too
+    // few for it, bring a complete redraw
+    void Compose(std::string& out, bool true_color, Size previous_size, std::span<const SCell> previous_cells) const
+    {
+        const bool matches = previous_size == size && previous_cells.size() == cells.size();
+        ComposeOver(out, true_color, matches ? previous_cells.data() : nullptr);
+    }
+
+    [[nodiscard]] std::string Compose(bool true_color, const CScreen* previous = nullptr) const
+    {
+        std::string out;
+        Compose(out, true_color, previous);
+        return out;
+    }
+
+private:
+    // Composes the frame over the cells the terminal shows, as many as this
+    // screen has, or over a terminal that shows nothing known, given none
+    void ComposeOver(std::string& out, bool true_color, const SCell* shown) const
+    {
         out.clear();
 
-        if (previous && previous->size == size && previous->cells == cells) {
+        if (shown && std::equal(cells.begin(), cells.end(), shown)) {
         return;
     }
 
-    const bool incremental = previous && previous->size == size;
+    const bool incremental = shown != nullptr;
     const std::size_t reserve_bytes = incremental ? (size.x * size.y * 3 + 64) :
                                       (size.x * size.y * (true_color ? 12 : 6) + 64);
 
@@ -664,7 +692,7 @@ public:
             for (std::size_t x = 0; x < trim_end; ++x) {
                 const SCell& cell = cells[row_start + x];
 
-                if (incremental && cell == previous->cells[row_start + x]) {
+                if (incremental && cell == shown[row_start + x]) {
                     continue;
                 }
 
@@ -678,7 +706,7 @@ public:
                     trailing_to_emit = 0;
 
                     for (std::size_t x = trim_end; x < size.x; ++x) {
-                        if (cells[row_start + x] != previous->cells[row_start + x]) {
+                        if (cells[row_start + x] != shown[row_start + x]) {
                             ++trailing_to_emit;
                         }
                     }
@@ -707,7 +735,7 @@ public:
                     for (std::size_t x = trim_end; x < size.x; ++x) {
                         const SCell& cell = cells[row_start + x];
 
-                        if (incremental && cell == previous->cells[row_start + x]) {
+                        if (incremental && cell == shown[row_start + x]) {
                             continue;
                         }
 
@@ -718,13 +746,6 @@ public:
         }
 
         out += "\x1b[0m\x1b[?2026l";
-    }
-
-    [[nodiscard]] std::string Compose(bool true_color, const CScreen* previous = nullptr) const
-    {
-        std::string out;
-        Compose(out, true_color, previous);
-        return out;
     }
 };
 
