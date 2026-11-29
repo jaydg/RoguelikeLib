@@ -1,7 +1,8 @@
-// Tests of what RTUI's rtui.screen sends to a terminal: what goes out,
-// played on a terminal of its own, has to show the screen, whether it is
-// all of it or only what changed
+// Tests of what RTUI's rtui.screen sends to a terminal, and of
+// rtui.display: what goes out, played on a terminal of its own, has to
+// show the screen, whether it is all of it or only what changed
 
+import rtui.display;
 import rtui.screen;
 import rtui.utf8;
 import rltests.check;
@@ -541,4 +542,57 @@ void TestComposeReplay()
         Check(terminal.Error().empty() && terminal.Differences(full, true_color).empty(),
               "a full screen over a blank one shows full");
     }
+}
+
+void TestDisplay()
+{
+    RL::CScreen screen(RL::Size(10, 3));
+    screen.Print(0, 0, "<#ffd24a>Rogue");
+    screen.Print(2, 2, "Valley");
+
+    CVirtualTerminal terminal(RL::Size(10, 3));
+    RL::CDisplay display(true);
+    Check(display.isTrueColor(), "a display keeps its mode of colour");
+
+    display.Show(terminal, screen);
+    Check(terminal.Writes() == 1 && terminal.Differences(screen, true).empty(), "the first screen goes out whole");
+
+    display.Show(terminal, screen);
+    Check(terminal.Writes() == 1, "a screen as shown already writes nothing");
+
+    screen.Put(4, 1, U'x', 0x123456);
+    display.Show(terminal, screen);
+    Check(terminal.Writes() == 2 && terminal.Differences(screen, true).empty(), "a change goes out");
+
+    // Something else wrote to the terminal, as the display is told
+    terminal.Write("\x1b[1;1Hzzz");
+    display.Invalidate();
+    display.Show(terminal, screen);
+    Check(terminal.Differences(screen, true).empty(), "after Invalidate() the screen goes out whole");
+
+    // A resize to the same size, as when the terminal was made smaller and
+    // then larger again between two frames, its lines reflowed meanwhile
+    terminal.Resize(RL::Size(10, 3), U'?');
+    display.Show(terminal, screen);
+    Check(terminal.Differences(screen, true).empty(), "after a resize the screen goes out whole, even at the same size");
+
+    // A screen of another size, on a terminal resized to it
+    RL::CScreen wider(RL::Size(12, 3));
+    wider.Print(0, 1, "wider");
+    terminal.Resize(RL::Size(12, 3));
+    display.Show(terminal, wider);
+    Check(terminal.Differences(wider, true).empty(), "a screen of another size goes out whole");
+
+    // A screen of another size without a resize told, as at the start of
+    // a sleep drawn on a screen of its own
+    RL::CScreen narrower(RL::Size(8, 3));
+    narrower.Print(0, 0, "narrow");
+    CVirtualTerminal same(RL::Size(12, 3), U' ');
+    RL::CDisplay other(false);
+    other.Show(same, wider);
+    other.Show(same, narrower);
+    Check(same.Error().empty() && same.Differences(narrower, false, U' ').empty(),
+          "a smaller screen is composed whole, not over the larger one");
+
+    Check(terminal.Error().empty(), std::format("the display sends only what a terminal knows: {}", terminal.Error()));
 }
