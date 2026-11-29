@@ -266,6 +266,49 @@ void TestCamera()
     static_assert(CameraOrigin(RL::Size(100, 50), RL::Size(20, 10), RL::Position(50, 25)) == RL::Position(40, 20));
     static_assert(CameraOrigin(RL::Size(10, 5), RL::Size(20, 10), RL::Position(9, 4)) == RL::Position(0, 0));
 
+    // A view kept where it was while the focus stays three cells inside it
+    const RL::Position kept(40, 20);
+    Check(CameraOrigin(map, view, RL::Position(50, 25), kept, 3) == kept, "a focus well inside keeps the view");
+    Check(CameraOrigin(map, view, RL::Position(43, 23), kept, 3) == kept &&
+          CameraOrigin(map, view, RL::Position(56, 26), kept, 3) == kept, "and so does one just the margin inside");
+    Check(CameraOrigin(map, view, RL::Position(42, 25), kept, 3) == RL::Position(32, 20),
+          "nearer the left edge, the view is centred across, but kept up and down");
+    Check(CameraOrigin(map, view, RL::Position(57, 25), kept, 3) == RL::Position(47, 20),
+          "and nearer the right edge as well");
+    Check(CameraOrigin(map, view, RL::Position(50, 22), kept, 3) == RL::Position(40, 17) &&
+          CameraOrigin(map, view, RL::Position(50, 27), kept, 3) == RL::Position(40, 22),
+          "nearer the top or the bottom, it is centred up and down");
+    Check(CameraOrigin(map, view, RL::Position(90, 45), kept, 3) == RL::Position(80, 40),
+          "a focus gone out of the view brings it after, clamped to the map");
+    Check(CameraOrigin(map, view, RL::Position(1, 1), RL::Position(0, 0), 3) == RL::Position(0, 0) &&
+          CameraOrigin(map, view, RL::Position(99, 49), RL::Position(80, 40), 3) == RL::Position(80, 40),
+          "at the map's edge no margin is needed");
+    Check(CameraOrigin(map, view, RL::Position(90, 45), RL::Position(95, 45), 3) == RL::Position(80, 40),
+          "a view kept past the map's end, as after a resize, comes back onto it");
+    Check(CameraOrigin(map, view, RL::Position(50, 26), kept, 5) == RL::Position(40, 21),
+          "an axis too short for the margin on both sides is centred with every move");
+    Check(CameraOrigin(RL::Size(10, 5), view, RL::Position(9, 4), RL::Position(3, 3), 3) == RL::Position(0, 0),
+          "a map smaller than the view stays in the corner");
+
+    // Walking on, the view moves once in so many steps rather than with
+    // every one: here once in seven, as wide as the view less the margins
+    {
+        RL::Position origin = kept;
+        int moves = 0;
+
+        for (std::size_t x = 50; x <= 70; ++x) {
+            const RL::Position next = CameraOrigin(map, view, RL::Position(x, 25), origin, 3);
+            moves += next != origin;
+            origin = next;
+        }
+
+        Check(moves == 2 && origin == RL::Position(54, 20), "a walk of twenty steps moves the view twice");
+    }
+
+    static_assert(noexcept(CameraOrigin(map, view, RL::Position(50, 25), kept, 3)));
+    static_assert(CameraOrigin(RL::Size(100, 50), RL::Size(20, 10), RL::Position(50, 25), RL::Position(40, 20), 3) ==
+                  RL::Position(40, 20));
+
     const RL::SRect area{RL::Position(2, 1), RL::Size(5, 3)};
     static_assert(noexcept(RL::OnScreen(area, RL::Position(10, 10), RL::Position(12, 11))));
     static_assert(RL::OnScreen(RL::SRect{RL::Position(2, 1), RL::Size(5, 3)},

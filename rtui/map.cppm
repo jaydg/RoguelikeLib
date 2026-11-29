@@ -30,6 +30,41 @@ export namespace RL
     return Position(axis(map.x, view.x, focus.x), axis(map.y, view.y, focus.y));
 }
 
+// The view kept where it was, at `previous`, while the focus stays at
+// least `margin` cells inside each of its edges, or the map's edge is
+// there; once the focus comes nearer an edge, the view is centred on it
+// again. So a view need not move with every step, and redrawn whole, and
+// still shows `margin` cells around the focus wherever it can. On an axis
+// too short to keep the margin on both sides, the view is centred with
+// every move.
+[[nodiscard]] constexpr Position CameraOrigin(Size map, Size view, Position focus, Position previous,
+                                              std::size_t margin) noexcept
+{
+    const auto axis = [margin](std::size_t map_length, std::size_t view_length, std::size_t at,
+    std::size_t before) constexpr noexcept {
+        if (map_length <= view_length) {
+            return std::size_t{0};
+        }
+
+        const std::size_t last = map_length - view_length;
+        const std::size_t half = view_length / 2;
+        const std::size_t centred = std::min(at > half ? at - half : 0, last);
+
+        if (view_length < 2 * margin + 1) {
+            return centred;
+        }
+
+        // Where the map ends, no margin is needed: there is nothing beyond
+        const std::size_t kept = std::min(before, last);
+        const bool clear_before = kept == 0 || at >= kept + margin;
+        const bool clear_after = kept == last || at + margin < kept + view_length;
+
+        return clear_before && clear_after && at >= kept && at < kept + view_length ? kept : centred;
+    };
+
+    return Position(axis(map.x, view.x, focus.x, previous.x), axis(map.y, view.y, focus.y, previous.y));
+}
+
 // Converts a map position (pos_x, pos_y) to a screen position, or nothing
 // outside the view. Origin is the map position at the area's top left corner.
 [[nodiscard]] constexpr std::optional<Position> OnScreen(const SRect& area, Position origin, std::size_t pos_x, std::size_t pos_y) noexcept
