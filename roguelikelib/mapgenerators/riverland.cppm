@@ -468,6 +468,9 @@ constexpr std::array<SOpening, 3> ForestOpenings = {{
  * @param num_paths Number of interconnected road paths linking clearings (defaults to 8).
  * @param num_rivers Number of main meandering rivers traversing the map (defaults to 1).
  * @param num_streams Number of tributary streams feeding into the rivers (defaults to 8).
+ * @param connect_clearings Whether to link the clearings with roads and trails at all (defaults to
+ *        true); without them the clearings stand apart in the wilderness, for the caller to connect
+ *        once it has placed what the roads should lead to.
  * @return Vector of @ref SLocation markers describing the generated clearings.
  */
 std::vector<SLocation> CreateRiverland(
@@ -476,7 +479,8 @@ std::vector<SLocation> CreateRiverland(
     std::size_t num_clearings = 5,
     std::size_t num_paths = 8,
     std::size_t num_rivers = 1,
-    std::size_t num_streams = 8
+    std::size_t num_streams = 8,
+    bool connect_clearings = true
 )
 {
     RegisterBiomeTiles();
@@ -716,7 +720,9 @@ std::vector<SLocation> CreateRiverland(
     }
 
     // 5. Generate ways connecting clearings (with collision avoidance and bridges)
-    if (!clearing_centers.empty()) {
+    if (!connect_clearings) {
+        // The caller lays its own ways later
+    } else if (!clearing_centers.empty()) {
         CMatrix<bool> path_tiles(map.getSize(), false);
 
         const auto connect = [&](Position start, Position end) {
@@ -800,7 +806,8 @@ inline std::vector<SLocation> CreateRiverland(
     std::size_t num_paths = 8,
     std::size_t num_rivers = 1,
     std::size_t num_streams = 8,
-    float vegetation_density = 0.6f
+    float vegetation_density = 0.6f,
+    bool connect_clearings = true
 )
 {
     return CreateRiverland(
@@ -814,7 +821,8 @@ inline std::vector<SLocation> CreateRiverland(
         num_clearings,
         num_paths,
         num_rivers,
-        num_streams
+        num_streams,
+        connect_clearings
     );
 }
 
