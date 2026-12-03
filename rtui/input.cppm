@@ -13,6 +13,7 @@ module;
 
 export module rtui.input;
 
+export import rtui.content;
 export import rtui.windows;
 import rtui.utf8;
 import std;
@@ -71,17 +72,16 @@ public:
         cancelled = false;
     }
 
+    // What it shows, described: the prompt, what is typed, and where the
+    // next character goes
+    [[nodiscard]] SContent Content() const
+    {
+        return {SInput{.prompt = prompt, .text = getText()}};
+    }
+
     void Draw(CScreen& screen, const SRect& inside) override
     {
-        std::string shown;
-
-        for (const char c : getText()) {
-            shown += c == '<' ? std::string("<<") : std::string(1, c);
-        }
-
-        const std::size_t end = screen.Print(inside.corner.x, inside.corner.y, prompt);
-        const std::size_t after = screen.Print(end, inside.corner.y, shown);
-        screen.Put(after, inside.corner.y, U'_', screen.getTextColour(), true);
+        PaintCells(screen, inside, Content());
     }
 
     // A character typed is added, Backspace takes the last away, Enter

@@ -63,6 +63,91 @@ void TestContent()
               "parts one above another, a rule across");
     }
 
+    // A flow of words: wrapped between words, a joined word going to the
+    // next row with the one before it, a separator left out at a break;
+    // links and anchors where they were drawn; the space between two words
+    // of one anchor shown inverse with them
+    {
+        RL::CScreen painted(RL::Size(10, 3));
+        const RL::SFlow flow{.words = {
+                {.markup = "ab"}, {.markup = "·", .separator = true}, {.markup = "cd", .link = "cd"},
+                {.markup = "ef", .anchor = 0, .inverse = true}, {.markup = "gh", .anchor = 0, .inverse = true}, {.markup = ".", .joined = true}
+            }
+        };
+        std::vector<RL::SHit> hits;
+        RL::PaintCells(painted, {RL::Position(0, 0), painted.getSize()}, {flow}, &hits);
+        Check(RL::tests::Row(painted, 0) == U"ab · cd ef" && RL::tests::Row(painted, 1) == U"gh.       ",
+              "a flow wraps between words, a joined word with the one before it");
+        Check(hits.size() == 3 && hits[0].link == "cd" && hits[0].area.corner == RL::Position(5, 0) &&
+              hits[2].anchor == 0u && hits[2].area.corner == RL::Position(0, 1), "where links and anchors were drawn");
+        Check(painted.At(8, 0).inverse && !painted.At(7, 0).inverse, "a word shown inverse");
+
+        RL::CScreen broken(RL::Size(5, 2));
+        RL::PaintCells(broken, {RL::Position(0, 0), broken.getSize()}, {RL::SFlow{.words = {{.markup = "abc"}, {.markup = "·", .separator = true}, {.markup = "de"}}}});
+        Check(RL::tests::Row(broken, 0) == U"abc  " && RL::tests::Row(broken, 1) == U"de   ", "a separator is left out where the row breaks");
+    }
+
+    // Rows: set in, or to the right edge; one highlighted the whole width,
+    // a link anywhere on it. A line to type in, with its caret.
+    {
+        RL::CScreen painted(RL::Size(8, 3));
+        std::vector<RL::SHit> hits;
+        RL::PaintCells(painted, {RL::Position(0, 0), painted.getSize()}, {
+            RL::SRow{.markup = "ab", .indent = 1, .highlight = true, .link = "a"}, RL::SRow{.markup = "cd", .right = true},
+            RL::SInput{.prompt = "N: ", .text = "x<"}
+        }, &hits);
+        Check(RL::tests::Row(painted, 0) == U" ab     " && painted.At(7, 0).inverse && RL::tests::Row(painted, 1) == U"      cd" &&
+              RL::tests::Row(painted, 2) == U"N: x<_  " && painted.At(5, 2).bold, "rows set in or to the right, a line to type in");
+        Check(hits.size() == 1 && hits[0].area.size == RL::Size(8, 1), "a highlighted row is a link the whole width");
+    }
+
+    // A part that scrolls: following its last row, back when scrolled, and
+    // to an anchor asked for; its hits only where they show
+    {
+        RL::CScreen painted(RL::Size(4, 2));
+        RL::CScroll state(true);
+        const RL::SContent rows = {RL::SParagraph{"a"}, RL::SParagraph{"b"}, RL::SFlow{.words = {{.markup = "c", .anchor = 7}}}, RL::SParagraph{"d"}};
+        std::vector<RL::SHit> hits;
+        RL::PaintCells(painted, {RL::Position(0, 0), painted.getSize()}, {RL::SScroll{&state, rows}}, &hits);
+        Check(RL::tests::Row(painted, 0) == U"c   " && RL::tests::Row(painted, 1) == U"d   " && state.getRows() == 4 &&
+              state.getFirst() == 2 && hits.size() == 1 && hits[0].area.corner == RL::Position(0, 0), "a part that scrolls follows its last row");
+
+        state.ScrollBy(-2);
+        hits.clear();
+        painted.Clear();
+        RL::PaintCells(painted, {RL::Position(0, 0), painted.getSize()}, {RL::SScroll{&state, rows}}, &hits);
+        Check(RL::tests::Row(painted, 0) == U"a   " && hits.empty(), "scrolled back, it stays there");
+
+        state.reveal = 7;
+        painted.Clear();
+        RL::PaintCells(painted, {RL::Position(0, 0), painted.getSize()}, {RL::SScroll{&state, rows}});
+        Check(state.getFirst() == 1 && RL::tests::Row(painted, 1) == U"c   " && !state.reveal, "an anchor asked for is brought into sight");
+    }
+
+    // A part as large as its content; one left out where it would leave too
+    // little for the rest
+    {
+        RL::CScreen painted(RL::Size(10, 4));
+        RL::PaintCells(painted, {RL::Position(0, 0), painted.getSize()}, {RL::SSplit{.across = false, .parts = {
+                {.cells = 0, .percent = 0, .content = {RL::SParagraph{"top"}}},
+                {.cells = 0, .percent = 0, .content = {RL::SParagraph{"one two three"}}, .fit = true}
+            }
+        }});
+        Check(RL::tests::Row(painted, 2) == U"one two   " && RL::tests::Row(painted, 3) == U"three     ", "a part as large as its content");
+
+        RL::CScreen narrow(RL::Size(10, 1));
+        const auto hinted = [&](std::size_t leaves) {
+            narrow.Clear();
+            RL::PaintCells(narrow, {RL::Position(0, 0), narrow.getSize()}, {RL::SSplit{.across = true, .parts = {
+                    {.cells = 0, .percent = 0, .content = {RL::SParagraph{"in"}}},
+                    {.cells = 0, .percent = 0, .content = {RL::SRow{.markup = "hint", .right = true}}, .fit = true, .leaves = leaves}
+                }
+            }});
+            return RL::tests::Row(narrow, 0);
+        };
+        Check(hinted(6) == U"in    hint" && hinted(7) == U"in        ", "a part is left out where it would leave too little");
+    }
+
     // Nothing, and a table without columns, lay out to nothing
     Check(RL::LayOutCells(screen, {}, 10).empty() && RL::LayOutCells(screen, {RL::STable{}}, 10).empty(),
           "no content is no lines");
