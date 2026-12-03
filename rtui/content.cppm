@@ -2,18 +2,20 @@
 // Content
 //
 // What a window shows, described rather than drawn: paragraphs of text and
-// tables, in the colour markup of rtui.screen. Whoever draws it lays it out
-// in the room there is: in the cells of a terminal, which LayOutCells()
-// does, or in pixels in a font of any width, so that one description
-// serves both. Nothing in it counts on a monospaced font: text is wrapped
-// by whoever draws it, and columns are aligned by them, not by padding
-// with spaces.
+// tables, in the colour markup of rtui.screen; lists to choose from; rules
+// between parts; and parts side by side or one above another. Whoever
+// draws it lays it out in the room there is: in the cells of a terminal,
+// which LayOutCells() and PaintCells() do, or in pixels in a font of any
+// width, so that one description serves both. Nothing in it counts on a
+// monospaced font: text is wrapped by whoever draws it, and columns are
+// aligned by them, not by padding with spaces.
 //////////////////////////////////////////////////////////////////////////
 
 module;
 
 export module rtui.content;
 
+export import rtui.list;
 export import rtui.screen;
 import std;
 
@@ -43,10 +45,41 @@ struct STable {
     std::vector<std::vector<std::string>> rows;
 };
 
-using SBlock = std::variant<SParagraph, STable>;
+/// A list to choose from, which keeps what is selected and how far it is
+/// scrolled itself; it takes all the room left below what comes before it.
+struct SList {
+    CList* list = nullptr;
+};
+
+/// A line between parts: upright in a part one cell wide, which it runs
+/// the length of, else across, a row of its own; faint, or in the colour
+/// of text.
+struct SRule {
+    bool faint = false;
+};
+
+struct SPart;
+
+/// Parts side by side (`across`) or one above another, taking all the
+/// room left below what comes before them.
+struct SSplit {
+    bool across = false;
+    std::vector<SPart> parts;
+};
+
+using SBlock = std::variant<SParagraph, STable, SList, SRule, SSplit>;
 
 /// What a window shows, one block below another.
 using SContent = std::vector<SBlock>;
+
+/// A part of a split, and how much of it: so many cells, where text is
+/// drawn in cells; so many per cent of the split; the smaller of the two,
+/// given both; or, given neither, a share of what the others leave.
+struct SPart {
+    std::size_t cells = 0;
+    unsigned percent = 0;
+    SContent content;
+};
 
 /// The content laid out in cells, `width` of them wide: a line of markup
 /// for each row, as CScreen::Print() takes it.
@@ -55,6 +88,12 @@ using SContent = std::vector<SBlock>;
     std::vector<std::string> lines;
 
     for (const SBlock& block : content) {
+        // Only text has lines: lists, rules and splits are drawn, by
+        // PaintCells()
+        if (!std::holds_alternative<SParagraph>(block) && !std::holds_alternative<STable>(block)) {
+            continue;
+        }
+
         if (const auto* paragraph = std::get_if<SParagraph>(&block)) {
             if (paragraph->markup.empty()) {
                 lines.emplace_back();
@@ -122,6 +161,104 @@ using SContent = std::vector<SBlock>;
     }
 
     return lines;
+}
+
+/// Draws content into a rectangle of the screen, in cells, as far as it
+/// reaches: text from the top, a line to each row of it, cut off at the
+/// edges; a list, a rule upright or a split in the room left below it.
+/// Nothing scrolls but the lists.
+void PaintCells(CScreen& screen, const SRect& area, const SContent& content)
+{
+    std::size_t y = 0;
+
+    for (const SBlock& block : content) {
+        if (y >= area.size.y || area.size.x == 0) {
+            break;
+        }
+
+        const SRect rest{Position(area.corner.x, area.corner.y + y), Size(area.size.x, area.size.y - y)};
+
+        if (const auto* list = std::get_if<SList>(&block)) {
+            if (list->list != nullptr) {
+                list->list->Draw(screen, rest);
+            }
+
+            y = area.size.y;
+        } else if (const auto* rule = std::get_if<SRule>(&block)) {
+            const std::uint32_t colour = rule->faint ? Dim(screen.getTextColour(), 50) : screen.getTextColour();
+
+            if (rest.size.x == 1) {
+                for (std::size_t row = 0; row < rest.size.y; ++row) {
+                    screen.Put(rest.corner.x, rest.corner.y + row, U'│', colour);
+                }
+
+                y = area.size.y;
+            } else {
+                for (std::size_t column = 0; column < rest.size.x; ++column) {
+                    screen.Put(rest.corner.x + column, rest.corner.y, U'─', colour);
+                }
+
+                ++y;
+            }
+        } else if (const auto* split = std::get_if<SSplit>(&block)) {
+            // The parts of a given size first, then what is left shared
+            // among the others, the last taking what does not divide
+            const std::size_t total = split->across ? rest.size.x : rest.size.y;
+            std::vector<std::size_t> sizes(split->parts.size(), 0);
+            std::size_t given = 0;
+            std::size_t sharing = 0;
+
+            for (std::size_t index = 0; index < split->parts.size(); ++index) {
+                const SPart& part = split->parts[index];
+
+                if (part.cells == 0 && part.percent == 0) {
+                    ++sharing;
+                    continue;
+                }
+
+                std::size_t size = part.percent > 0 ? total * part.percent / 100 : total;
+
+                if (part.cells > 0) {
+                    size = std::min(size, part.cells);
+                }
+
+                sizes[index] = std::min(size, total - given);
+                given += sizes[index];
+            }
+
+            for (std::size_t index = 0, shared = 0; index < split->parts.size(); ++index) {
+                const SPart& part = split->parts[index];
+
+                if (part.cells == 0 && part.percent == 0) {
+                    ++shared;
+                    const std::size_t left = total - given;
+                    sizes[index] = shared == sharing ? left : left / (sharing - shared + 1);
+                    given += sizes[index];
+                }
+            }
+
+            std::size_t at = 0;
+
+            for (std::size_t index = 0; index < split->parts.size(); ++index) {
+                const SRect part = split->across ?
+                                   SRect{Position(rest.corner.x + at, rest.corner.y), Size(sizes[index], rest.size.y)} :
+                                   SRect{Position(rest.corner.x, rest.corner.y + at), Size(rest.size.x, sizes[index])};
+                PaintCells(screen, part, split->parts[index].content);
+                at += sizes[index];
+            }
+
+            y = area.size.y;
+        } else {
+            for (const std::string& line : LayOutCells(screen, {block}, area.size.x)) {
+                if (y >= area.size.y) {
+                    break;
+                }
+
+                screen.Print(area.corner.x, area.corner.y + y, line, 0, screen.getTextColour(), false, false, area.size.x);
+                ++y;
+            }
+        }
+    }
 }
 
 } // namespace RL

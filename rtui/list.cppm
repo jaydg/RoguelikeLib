@@ -4,6 +4,10 @@
 // dimmed, and can be selected, to look at it, but not activated. An item
 // may have a key of its own, a letter, say, shown before it, which selects
 // and activates it.
+//
+// CList is the list itself, to be shown in a part of a window - beside
+// what the item selected has to say, say (see rtui.content); CListWindow
+// is a window that is a list and nothing else.
 module;
 
 export module rtui.list;
@@ -14,7 +18,7 @@ import std;
 export namespace RL
 {
 
-class CListWindow : public CWindow
+class CList
 {
 private:
     std::vector<std::string> items;
@@ -118,9 +122,7 @@ private:
 public:
     // Labels are literal text, unless told to be markup. The first item is
     // selected initially; an empty list has no selection.
-    CListWindow(std::string title, const SRect& floating, std::vector<std::string> labels = {},
-                EWindowOptions options = EWindowOptions::None)
-        : CWindow(std::move(title), floating, options)
+    explicit CList(std::vector<std::string> labels = {})
     {
         setItems(std::move(labels));
     }
@@ -249,7 +251,7 @@ public:
         return true;
     }
 
-    void Draw(CScreen& screen, const SRect& inside) override
+    void Draw(CScreen& screen, const SRect& inside)
     {
         view = inside.size;
         widest = 0;
@@ -293,17 +295,17 @@ public:
         }
     }
 
-    [[nodiscard]] std::optional<SScrollInfo> getScrollInfo() const override
+    [[nodiscard]] std::optional<SScrollInfo> getScrollInfo() const
     {
         return SScrollInfo{Size(widest + KeyColumns(), items.size()), view, Position(horizontal, first)};
     }
 
-    [[nodiscard]] bool supportsScrollDragging() const override
+    [[nodiscard]] bool supportsScrollDragging() const
     {
         return true;
     }
 
-    void setScrollOffset(Position offset) override
+    void setScrollOffset(Position offset)
     {
         const auto info = getScrollInfo().value();
         horizontal = std::min(offset.x, info.content.x > view.x ? info.content.x - view.x : 0);
@@ -316,7 +318,7 @@ public:
         }
     }
 
-    bool HandleKey(const SKey& key) override
+    bool HandleKey(const SKey& key)
     {
         if (!selected) {
             return false;
@@ -369,18 +371,65 @@ public:
         }
     }
 
-    void Scroll(int lines) override
+    void Scroll(int lines)
     {
         const std::int64_t distance = lines;
         Move(distance > 0, static_cast<std::size_t>(distance < 0 ? -distance : distance));
     }
 
-    void Click(Position at, EMouseButton button) override
+    void Click(Position at, EMouseButton button)
     {
         if (button == EMouseButton::Left && at.x < view.x && at.y < view.y && at.y < items.size() - first) {
             Select(first + at.y);
             Activate();
         }
+    }
+};
+
+class CListWindow : public CWindow, public CList
+{
+public:
+    // Labels are literal text, unless told to be markup. The first item is
+    // selected initially; an empty list has no selection.
+    CListWindow(std::string title, const SRect& floating, std::vector<std::string> labels = {},
+                EWindowOptions options = EWindowOptions::None)
+        : CWindow(std::move(title), floating, options), CList(std::move(labels))
+    {
+    }
+
+    void Draw(CScreen& screen, const SRect& inside) override
+    {
+        CList::Draw(screen, inside);
+    }
+
+    [[nodiscard]] std::optional<SScrollInfo> getScrollInfo() const override
+    {
+        return CList::getScrollInfo();
+    }
+
+    [[nodiscard]] bool supportsScrollDragging() const override
+    {
+        return CList::supportsScrollDragging();
+    }
+
+    void setScrollOffset(Position offset) override
+    {
+        CList::setScrollOffset(offset);
+    }
+
+    bool HandleKey(const SKey& key) override
+    {
+        return CList::HandleKey(key);
+    }
+
+    void Scroll(int lines) override
+    {
+        CList::Scroll(lines);
+    }
+
+    void Click(Position at, EMouseButton button) override
+    {
+        CList::Click(at, button);
     }
 };
 
