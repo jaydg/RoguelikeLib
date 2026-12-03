@@ -43,12 +43,6 @@ private:
     }
 
 protected:
-    // What the window shows, described, for whoever draws it to lay out
-    [[nodiscard]] virtual SContent Content()
-    {
-        return {};
-    }
-
     // The lines to show in cells, as markup the screen prints, wrapped to
     // a width: the content laid out. A window that lays its lines out
     // itself gives them here instead of its content, as windows did before

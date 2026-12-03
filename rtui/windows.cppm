@@ -12,9 +12,10 @@
 // of which one window shows at a time.
 //
 // What a window shows is its own business: a window is a class derived
-// from CWindow, which draws its content into the rectangle inside its
-// frame. CWindowManager knows which windows are open, lays them out, draws
-// their frames and handles the mouse:
+// from CWindow, which describes its content (see rtui.content), or draws it
+// into the rectangle inside its frame itself. CWindowManager knows which
+// windows are open, lays them out, has their frames drawn and handles the
+// mouse:
 //
 // dragging the title bar          moves a floating window
 // dragging the right or bottom
@@ -32,12 +33,18 @@
 //
 // The windows belong to the caller; the manager only refers to them, and
 // a window has to be closed before it goes away.
+//
+// The manager lays out and handles the mouse in cells; what it draws, it
+// has a painter draw (CPainter): the frames, the tabs, the scroll bars and
+// what is inside them. CCellPainter draws them in the cells of a screen,
+// with lines; another painter may draw them otherwise, in pixels, say.
 //////////////////////////////////////////////////////////////////////////
 
 module;
 
 export module rtui.windows;
 
+export import rtui.content;
 export import rtui.mouse;
 export import rl.position;
 export import rtui.screen;
@@ -91,6 +98,9 @@ struct SWindowStyle {
     // The window on top, which the last click went to
     std::uint32_t focused_frame = 0xC0C0C0;
     std::uint32_t focused_title = 0xFFFFFF;
+
+    // The frame of what pops up over the rest, such as a tooltip
+    std::uint32_t popup_frame = 0x707070;
 };
 
 // Where a window is, and how it is shown, e.g. to keep it for next time
@@ -121,13 +131,6 @@ struct SWindowLayout {
 
 // How many lines a turn of the wheel scrolls
 constexpr int scroll_lines = 3;
-
-// Dimensions in cells and the origin of the visible content.
-struct SScrollInfo {
-    Size content{0, 0};
-    Size viewport{0, 0};
-    Position offset{0, 0};
-};
 
 class CWindow
 {
@@ -188,9 +191,23 @@ public:
     CWindow& operator=(const CWindow&) = delete;
     virtual ~CWindow() = default;
 
+    // What the window shows, described, for a painter to draw; and where
+    // its links were drawn last, for the window to find them
+    [[nodiscard]] virtual SContent Content()
+    {
+        return {};
+    }
+
+    std::vector<SHit> hits;
+
     // Draws what the window shows into `inside`, the window within its
-    // frame, which has been cleared. Drawing is clipped to it.
-    virtual void Draw(CScreen& screen, const SRect& inside) = 0;
+    // frame, which has been cleared, in cells: by default its content.
+    // Drawing is clipped to it.
+    virtual void Draw(CScreen& screen, const SRect& inside)
+    {
+        hits.clear();
+        PaintCells(screen, inside, Content(), &hits);
+    }
 
     // The wheel was turned over the window: up, with lines below zero, or
     // down
@@ -286,6 +303,239 @@ public:
     [[nodiscard]] Size getMinSize() const
     {
         return min_size;
+    }
+};
+
+// A tab of a group, as it is drawn: its window's title, the box it is
+// drawn in, and whether it is the one that shows
+struct STabLook {
+    std::string title;
+    SRect box;
+    bool active = false;
+};
+
+// A window's frame, as it is drawn: where, its title, whether it is the
+// window on top, whether it has a close button and a corner to resize it
+// by; the tabs of its group under the title, if it has room for them, the
+// strip they are in its second row; and whether it is docked
+struct SFrameLook {
+    SRect frame;
+    std::string title;
+    bool focused = false;
+    bool closable = false;
+    bool grip = false;
+    std::optional<std::vector<STabLook>> tabs = std::nullopt;
+    EDock dock = EDock::None;
+};
+
+// A scroll bar on a frame's edge: upright or across, the track it runs
+// along, where its thumb starts on it and how long it is
+struct SScrollLook {
+    bool vertical = true;
+    SRect track;
+    std::size_t start = 0;
+    std::size_t thumb = 0;
+    bool focused = false;
+};
+
+// Something shown over the rest a while, such as what is known of
+// whatever the mouse rests on: where, its title as markup, and its content
+struct SPopupLook {
+    SRect box;
+    std::string title;
+};
+
+// What draws the windows, as the manager lays them out: in the cells of a
+// screen, or in pixels with frames of its own
+class CPainter
+{
+public:
+    virtual ~CPainter() = default;
+
+    // The room inside a frame cleared, before anything is drawn in it
+    virtual void Clear(const SRect& interior) = 0;
+
+    virtual void Frame(const SFrameLook& frame) = 0;
+
+    // What a window shows, inside its frame
+    virtual void Inside(CWindow& window, const SRect& inside) = 0;
+
+    virtual void ScrollBar(const SScrollLook& bar) = 0;
+
+    virtual void Popup(const SPopupLook& popup, const SContent& content) = 0;
+};
+
+// The painter of a screen of cells: frames of lines, in the colours of a
+// style; a window's inside drawn by the window, clipped to it
+class CCellPainter final : public CPainter
+{
+private:
+    CScreen& screen;
+    SWindowStyle style;
+
+    // How many columns text takes: its characters, which UTF-8 makes of
+    // one byte or several
+    [[nodiscard]] static std::size_t Columns(std::string_view text)
+    {
+        return static_cast<std::size_t>(std::ranges::count_if(text, [](char c) {
+            return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+        }));
+    }
+
+    // The tabs in the strip under the title, and the rule under them that
+    // the frame's sides turn into
+    void Tabs(const SFrameLook& look, const std::vector<STabLook>& tabs)
+    {
+        const SRect& frame = look.frame;
+        const std::size_t strip = frame.corner.y + 1;
+        const std::size_t rule = strip + 1;
+        const std::size_t right = frame.Right() - 1;
+        const std::uint32_t colour = look.focused ? style.focused_frame : style.frame;
+
+        screen.Put(frame.corner.x, rule, U'├', colour);
+        screen.Put(right, rule, U'┤', colour);
+
+        for (std::size_t x = frame.corner.x + 1; x < right; ++x) {
+            screen.Put(x, rule, U'─', colour);
+        }
+
+        for (const STabLook& tab : tabs) {
+            const std::size_t x0 = tab.box.corner.x;
+            const std::size_t size = tab.box.size.x;
+
+            // The top of the box the tab is in; its sides come down to
+            // the rule, which closes it there
+            screen.Put(x0, strip, U'┌', colour);
+            screen.Put(x0 + size - 1, strip, U'┐', colour);
+
+            for (std::size_t x = x0 + 1; x + 1 < x0 + size; ++x) {
+                screen.Put(x, strip, U'─', colour);
+            }
+
+            // The tab that shows takes its title bold and inverse, so
+            // that it stands out from the others of the strip. A tab
+            // shortened shows as much of its title as fits, without the
+            // spaces around it, or with the one before it while there is
+            // room for that
+            const std::size_t title = Columns(tab.title);
+            const std::string text = size >= title + 4 ? " " + tab.title + " " : size == title + 3 ? " " + tab.title : tab.title;
+            screen.setClip({Position(x0 + 1, strip), Size(size - 2, 1)});
+            screen.Print(x0 + 1, strip, text, tab.active && look.focused ? style.focused_title : style.title, tab.active, tab.active);
+            screen.resetClip();
+
+            // The rule meets the sides of the box coming down to it
+            screen.Put(x0, rule, U'┴', colour);
+            screen.Put(x0 + size - 1, rule, U'┴', colour);
+        }
+    }
+
+public:
+    CCellPainter(CScreen& a_screen, const SWindowStyle& a_style) : screen(a_screen), style(a_style) {}
+
+    void Clear(const SRect& interior) override
+    {
+        for (std::size_t y = interior.corner.y; y < interior.Bottom(); ++y) {
+            for (std::size_t x = interior.corner.x; x < interior.Right(); ++x) {
+                screen.Put(x, y, U' ', default_text_colour);
+            }
+        }
+    }
+
+    void Frame(const SFrameLook& look) override
+    {
+        const SRect& frame = look.frame;
+        const std::uint32_t colour = look.focused ? style.focused_frame : style.frame;
+        const std::size_t right = frame.Right() - 1;
+        const std::size_t bottom = frame.Bottom() - 1;
+
+        for (std::size_t x = frame.corner.x + 1; x < right; ++x) {
+            screen.Put(x, frame.corner.y, U'─', colour);
+            screen.Put(x, bottom, U'─', colour);
+        }
+
+        for (std::size_t y = frame.corner.y + 1; y < bottom; ++y) {
+            screen.Put(frame.corner.x, y, U'│', colour);
+            screen.Put(right, y, U'│', colour);
+        }
+
+        screen.Put(frame.corner.x, frame.corner.y, U'┌', colour);
+        screen.Put(right, frame.corner.y, U'┐', colour);
+        screen.Put(frame.corner.x, bottom, U'└', colour);
+        screen.Put(right, bottom, look.grip ? U'◢' : U'┘', colour);
+
+        if (look.closable) {
+            screen.Put(right - 1, frame.corner.y, U'×', colour);
+        }
+
+        screen.setClip({Position(frame.corner.x + 1, frame.corner.y), Size(frame.size.x - (look.closable ? 3 : 2), 1)});
+        screen.Print(frame.corner.x + 1, frame.corner.y, " " + look.title + " ", look.focused ? style.focused_title : style.title);
+        screen.resetClip();
+
+        if (look.tabs) {
+            Tabs(look, *look.tabs);
+        }
+    }
+
+    void Inside(CWindow& window, const SRect& inside) override
+    {
+        screen.setClip(inside);
+        window.Draw(screen, inside);
+        screen.resetClip();
+    }
+
+    // The track runs along the frame's edge, the thumb a filled stretch of it
+    void ScrollBar(const SScrollLook& bar) override
+    {
+        const std::uint32_t colour = bar.focused ? style.focused_frame : style.frame;
+        const std::size_t length = bar.vertical ? bar.track.size.y : bar.track.size.x;
+
+        for (std::size_t index = 0; index < length; ++index) {
+            const bool selected = index >= bar.start && index - bar.start < bar.thumb;
+            screen.Put(bar.vertical ? bar.track.corner.x : bar.track.corner.x + index,
+                       bar.vertical ? bar.track.corner.y + index : bar.track.corner.y,
+                       selected ? U' ' : bar.vertical ? U'│' : U'─', colour, false, selected);
+        }
+    }
+
+    // A box of lines, its title in its top, its content inside
+    void Popup(const SPopupLook& popup, const SContent& content) override
+    {
+        const SRect& box = popup.box;
+
+        if (box.size.x < 2 || box.size.y < 2) {
+            return;
+        }
+
+        const std::size_t right = box.Right() - 1;
+        const std::size_t bottom = box.Bottom() - 1;
+        Clear(box);
+
+        for (std::size_t x = box.corner.x + 1; x < right; ++x) {
+            screen.Put(x, box.corner.y, U'─', style.popup_frame);
+            screen.Put(x, bottom, U'─', style.popup_frame);
+        }
+
+        for (std::size_t y = box.corner.y + 1; y < bottom; ++y) {
+            screen.Put(box.corner.x, y, U'│', style.popup_frame);
+            screen.Put(right, y, U'│', style.popup_frame);
+        }
+
+        screen.Put(box.corner.x, box.corner.y, U'┌', style.popup_frame);
+        screen.Put(right, box.corner.y, U'┐', style.popup_frame);
+        screen.Put(box.corner.x, bottom, U'└', style.popup_frame);
+        screen.Put(right, bottom, U'┘', style.popup_frame);
+
+        const SRect inner = box.Inset(1);
+
+        if (!popup.title.empty() && box.size.x > 4) {
+            screen.setClip({Position(inner.corner.x, box.corner.y), Size(inner.size.x, 1)});
+            screen.Print(inner.corner.x, box.corner.y, " " + popup.title + " ");
+            screen.resetClip();
+        }
+
+        screen.setClip(inner);
+        PaintCells(screen, inner, content);
+        screen.resetClip();
     }
 };
 
@@ -1016,50 +1266,44 @@ private:
         drag.reset();
     }
 
-    void DrawFrame(CScreen& screen, const CWindow& window, bool focused) const
+    // How a window's frame is drawn, the tabs of its group under its title
+    // where there is room for them
+    [[nodiscard]] SFrameLook FrameOf(const CWindow& window, const std::vector<CWindow*>& group) const
     {
-        const SRect& frame = window.frame;
-        const std::uint32_t colour = focused ? style.focused_frame : style.frame;
-        const std::size_t right = frame.Right() - 1;
-        const std::size_t bottom = frame.Bottom() - 1;
+        SFrameLook look{
+            .frame = window.frame,
+            .title = window.getFrameTitle(),
+            .focused = &window == Top(),
+            .closable = !window.hasOption(EWindowOptions::NoClose) && (allow_tab_closing || window.tab_group == 0),
+            .grip = window.dock == EDock::None && !window.hasOption(EWindowOptions::NoResize),
+            .tabs = std::nullopt,
+            .dock = window.dock
+        };
 
-        for (std::size_t x = frame.corner.x + 1; x < right; ++x) {
-            screen.Put(x, frame.corner.y, U'─', colour);
-            screen.Put(x, bottom, U'─', colour);
+        if (HasTabs(window)) {
+            std::vector<STabLook> tabs;
+
+            for (const STab& tab : TabsIn(group, window.frame)) {
+                tabs.push_back({tab.window->title, {Position(tab.x, window.frame.corner.y + 1), Size(tab.size, 1)}, tab.window == &window});
+            }
+
+            look.tabs = std::move(tabs);
         }
 
-        for (std::size_t y = frame.corner.y + 1; y < bottom; ++y) {
-            screen.Put(frame.corner.x, y, U'│', colour);
-            screen.Put(right, y, U'│', colour);
-        }
-
-        screen.Put(frame.corner.x, frame.corner.y, U'┌', colour);
-        screen.Put(right, frame.corner.y, U'┐', colour);
-        screen.Put(frame.corner.x, bottom, U'└', colour);
-        screen.Put(right, bottom, window.dock == EDock::None && !window.hasOption(EWindowOptions::NoResize) ? U'◢' : U'┘', colour);
-
-        // Reserve room for the close button only when closing is enabled.
-        const bool closable = !window.hasOption(EWindowOptions::NoClose) && (allow_tab_closing || window.tab_group == 0);
-
-        if (closable) {
-            screen.Put(right - 1, frame.corner.y, U'×', colour);
-        }
-
-        screen.setClip({Position(frame.corner.x + 1, frame.corner.y), Size(frame.size.x - (closable ? 3 : 2), 1)});
-        screen.Print(frame.corner.x + 1, frame.corner.y, " " + window.getFrameTitle() + " ", focused ? style.focused_title : style.title);
-        screen.resetClip();
+        return look;
     }
 
-    // Tracks occupy the right and bottom borders; content and corners stay intact.
-    void DrawScrollIndicators(CScreen& screen, const CWindow& window, const SRect& inside) const
+    // The scroll bars on the right and bottom edges of a frame, where what
+    // it shows scrolls that way; content and corners stay as they are
+    [[nodiscard]] std::vector<SScrollLook> ScrollBarsOf(const CWindow& window, const SRect& inside) const
     {
+        std::vector<SScrollLook> bars;
         const auto info = window.getScrollInfo();
 
         if (!info || inside.Empty()) {
-            return;
+            return bars;
         }
 
-        const std::uint32_t colour = &window == Top() ? style.focused_frame : style.frame;
         const auto axis = [&](bool vertical, std::size_t content, std::size_t viewport, std::size_t offset) {
             const std::size_t length = vertical ? inside.size.y : inside.size.x;
 
@@ -1068,67 +1312,17 @@ private:
             }
 
             const auto geometry = ScrollAxis(length, content, viewport, offset);
-            const std::size_t thumb = geometry.thumb;
-            const std::size_t start = geometry.start;
-
-            for (std::size_t index = 0; index < length; ++index) {
-                const bool selected = index >= start && index - start < thumb;
-                screen.Put(vertical ? window.frame.Right() - 1 : inside.corner.x + index,
-                           vertical ? inside.corner.y + index : window.frame.Bottom() - 1,
-                           selected ? U' ' : vertical ? U'│' : U'─', colour, false, selected);
-            }
+            bars.push_back({
+                .vertical = vertical,
+                .track = vertical ? SRect{Position(window.frame.Right() - 1, inside.corner.y), Size(1, length)} :
+                SRect{Position(inside.corner.x, window.frame.Bottom() - 1), Size(length, 1)},
+                .start = geometry.start, .thumb = geometry.thumb, .focused = &window == Top()
+            });
         };
 
         axis(true, info->content.y, info->viewport.y, info->offset.y);
         axis(false, info->content.x, info->viewport.x, info->offset.x);
-    }
-
-    // Draws the tabs of a group in the strip under the title, and the
-    // rule under them that the frame's sides turn into
-    void DrawTabs(CScreen& screen, const std::vector<CWindow*>& group, const CWindow& showing, bool focused) const
-    {
-        const SRect& frame = showing.frame;
-        const std::size_t strip = frame.corner.y + 1;
-        const std::size_t rule = strip + 1;
-        const std::size_t right = frame.Right() - 1;
-        const std::uint32_t colour = focused ? style.focused_frame : style.frame;
-
-        screen.Put(frame.corner.x, rule, U'├', colour);
-        screen.Put(right, rule, U'┤', colour);
-
-        for (std::size_t x = frame.corner.x + 1; x < right; ++x) {
-            screen.Put(x, rule, U'─', colour);
-        }
-
-        for (const STab& tab : TabsIn(group, frame)) {
-            // The top of the box the tab is in; its sides come down to
-            // the rule, which closes it there
-            screen.Put(tab.x, strip, U'┌', colour);
-            screen.Put(tab.x + tab.size - 1, strip, U'┐', colour);
-
-            for (std::size_t x = tab.x + 1; x + 1 < tab.x + tab.size; ++x) {
-                screen.Put(x, strip, U'─', colour);
-            }
-
-            // The tab that shows takes its title bold and inverse, so
-            // that it stands out from the others of the strip
-            const bool active = tab.window == &showing;
-
-            // A tab shortened shows as much of its title as fits, without
-            // the spaces around it, or with the one before it while there
-            // is room for that
-            const std::size_t title = Columns(tab.window->title);
-            const std::string text = tab.size >= title + 4 ? " " + tab.window->title + " " :
-                                     tab.size == title + 3 ? " " + tab.window->title : tab.window->title;
-            screen.setClip({Position(tab.x + 1, strip), Size(tab.size - 2, 1)});
-            screen.Print(tab.x + 1, strip, text,
-                         active && focused ? style.focused_title : style.title, active, active);
-            screen.resetClip();
-
-            // The rule meets the sides of the box coming down to it
-            screen.Put(tab.x, rule, U'┴', colour);
-            screen.Put(tab.x + tab.size - 1, rule, U'┴', colour);
-        }
+        return bars;
     }
 
 public:
@@ -1439,10 +1633,10 @@ public:
         return free;
     }
 
-    // Draws the open windows as laid out last, over what is on the screen.
-    // A tab group is drawn once, as the frame of all of it with the tabs
-    // under its title and the content of the one that shows
-    void Draw(CScreen& screen) const
+    // Has a painter draw the open windows as laid out last, over what is
+    // there. A tab group is drawn once, as the frame of all of it with the
+    // tabs under its title and the content of the one that shows
+    void Draw(CPainter& painter) const
     {
         std::vector<const CWindow*> drawn;
 
@@ -1466,27 +1660,23 @@ public:
 
             // What is inside the frame, tabs included: it is cleared
             // first, so that nothing of an earlier frame shows through
-            const SRect interior = frame.Inset(1);
-
-            for (std::size_t y = interior.corner.y; y < interior.Bottom(); ++y) {
-                for (std::size_t x = interior.corner.x; x < interior.Right(); ++x) {
-                    screen.Put(x, y, U' ', default_text_colour);
-                }
-            }
-
-            DrawFrame(screen, *showing, showing == Top());
-
-            if (HasTabs(*showing)) {
-                DrawTabs(screen, group, *showing, showing == Top());
-            }
+            painter.Clear(frame.Inset(1));
+            painter.Frame(FrameOf(*showing, group));
 
             const SRect inside = ContentRect(*showing);
+            painter.Inside(*showing, inside);
 
-            screen.setClip(inside);
-            showing->Draw(screen, inside);
-            screen.resetClip();
-            DrawScrollIndicators(screen, *showing, inside);
+            for (const SScrollLook& bar : ScrollBarsOf(*showing, inside)) {
+                painter.ScrollBar(bar);
+            }
         }
+    }
+
+    // Draws the open windows in the cells of a screen, in the manager's style
+    void Draw(CScreen& screen) const
+    {
+        CCellPainter painter(screen, style);
+        Draw(painter);
     }
 
     // Moves, resizes, docks, closes and scrolls windows as the mouse says.

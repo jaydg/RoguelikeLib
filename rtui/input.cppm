@@ -74,7 +74,7 @@ public:
 
     // What it shows, described: the prompt, what is typed, and where the
     // next character goes
-    [[nodiscard]] SContent Content() const
+    [[nodiscard]] SContent Content() override
     {
         return {SInput{.prompt = prompt, .text = getText()}};
     }

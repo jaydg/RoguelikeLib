@@ -17,7 +17,7 @@ module;
 
 export module rtui.content;
 
-export import rtui.list;
+export import rtui.listing;
 export import rtui.screen;
 import std;
 

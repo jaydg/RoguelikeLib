@@ -117,6 +117,15 @@ struct SRect {
     constexpr bool operator==(const SRect&) const noexcept = default;
 };
 
+// How far something that scrolls is scrolled: how large all of it is,
+// how much of it shows, and where what shows begins - in cells, or in
+// rows and columns of what scrolls.
+struct SScrollInfo {
+    Size content{0, 0};
+    Size viewport{0, 0};
+    Position offset{0, 0};
+};
+
 struct SCell {
     char32_t glyph = U' ';
     std::uint32_t rgb : 24 = default_text_colour;
