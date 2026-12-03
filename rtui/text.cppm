@@ -8,14 +8,16 @@
 // window derived from it says; one that follows the latest, like a log of
 // messages, stays at the last line until scrolled back from it.
 //
-// A log of messages, for instance, derives from CTextWindow, answers its
-// messages from Lines(), and is made following the latest.
+// A log of messages, for instance, derives from CTextWindow, describes its
+// messages in Content() (see rtui.content), and is made following the
+// latest.
 //////////////////////////////////////////////////////////////////////////
 
 module;
 
 export module rtui.text;
 
+export import rtui.content;
 export import rtui.windows;
 import std;
 
@@ -41,8 +43,20 @@ private:
     }
 
 protected:
-    // The lines to show, as markup the screen prints, wrapped to a width
-    [[nodiscard]] virtual std::vector<std::string> Lines(const CScreen& screen, std::size_t width) = 0;
+    // What the window shows, described, for whoever draws it to lay out
+    [[nodiscard]] virtual SContent Content()
+    {
+        return {};
+    }
+
+    // The lines to show in cells, as markup the screen prints, wrapped to
+    // a width: the content laid out. A window that lays its lines out
+    // itself gives them here instead of its content, as windows did before
+    // there was content to describe.
+    [[nodiscard]] virtual std::vector<std::string> Lines(const CScreen& screen, std::size_t width)
+    {
+        return LayOutCells(screen, Content(), width);
+    }
 
 public:
     // A window that floats at first where it is given, and is never made
