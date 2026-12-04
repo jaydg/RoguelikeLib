@@ -134,7 +134,11 @@ export namespace RL
 /// plain edges, repeated along them (top, right, bottom, left), where they
 /// are given, else the image's own edges stretched; an ornament laid over
 /// the middle of its top edge; and a plate its title is laid on, whose
-/// ends are kept as it grows with the title.
+/// ends are kept as it grows with the title. Where the frame begins in its
+/// image, on each side (left, top, right, bottom, in its pixels), if not at
+/// its edges: an image with room above its frame for a plate or ornament in
+/// the middle has it beside the corners too, which are cut from below it,
+/// so that they meet the edges.
 struct SFrameArt {
     std::filesystem::path image;
     std::array<float, 4> corners{};
@@ -143,6 +147,7 @@ struct SFrameArt {
     std::filesystem::path ornament;
     std::filesystem::path plate;
     float plate_ends = 0;
+    std::array<float, 4> inset{};
 };
 
 /// An image drawn larger or smaller as needed, keeping its ends, of so
@@ -1212,7 +1217,15 @@ private:
         };
         const float scale = frame.scale;
         const SDL_FPoint size = SizeOf(image);
-        const auto [left, top, right, bottom] = frame.corners;
+
+        // The frame within its image, and its corners within that, as large
+        // as they are from where it begins
+        const auto [in_left, in_top, in_right, in_bottom] = frame.inset;
+        const SDL_FRect within{in_left, in_top, size.x - in_left - in_right, size.y - in_top - in_bottom};
+        const float left = std::max(0.0F, frame.corners[0] - in_left);
+        const float top = std::max(0.0F, frame.corners[1] - in_top);
+        const float right = std::max(0.0F, frame.corners[2] - in_right);
+        const float bottom = std::max(0.0F, frame.corners[3] - in_bottom);
         tinted(image);
 
         const std::array<SDL_Texture*, 4> strips{Image(frame.edges[0]), Image(frame.edges[1]), Image(frame.edges[2]), Image(frame.edges[3])};
@@ -1220,7 +1233,7 @@ private:
         if (std::ranges::any_of(strips, [](SDL_Texture* strip) {
         return strip == nullptr;
     })) {
-            SDL_RenderTexture9Grid(renderer, image, nullptr, left, right, top, bottom, scale, &rect);
+            SDL_RenderTexture9Grid(renderer, image, &within, left, right, top, bottom, scale, &rect);
         } else {
             // The edges repeated along, then the corners over their ends
             const float thick_x = SizeOf(strips[0]).y * scale;
@@ -1239,11 +1252,13 @@ private:
             SDL_RenderTextureTiled(renderer, strips[3], nullptr, scale, &left_edge);
             SDL_RenderTextureTiled(renderer, strips[1], nullptr, scale, &right_edge);
 
+            const float far_x = size.x - in_right;
+            const float far_y = size.y - in_bottom;
             const std::array<std::pair<SDL_FRect, SDL_FRect>, 4> corners{{
-                    {{0, 0, left, top}, {rect.x, rect.y, left * scale, top * scale}},
-                    {{size.x - right, 0, right, top}, {rect.x + rect.w - right * scale, rect.y, right * scale, top * scale}},
-                    {{0, size.y - bottom, left, bottom}, {rect.x, rect.y + rect.h - bottom * scale, left * scale, bottom * scale}},
-                    {{size.x - right, size.y - bottom, right, bottom}, {rect.x + rect.w - right * scale, rect.y + rect.h - bottom * scale, right * scale, bottom * scale}}
+                    {{in_left, in_top, left, top}, {rect.x, rect.y, left * scale, top * scale}},
+                    {{far_x - right, in_top, right, top}, {rect.x + rect.w - right * scale, rect.y, right * scale, top * scale}},
+                    {{in_left, far_y - bottom, left, bottom}, {rect.x, rect.y + rect.h - bottom * scale, left * scale, bottom * scale}},
+                    {{far_x - right, far_y - bottom, right, bottom}, {rect.x + rect.w - right * scale, rect.y + rect.h - bottom * scale, right * scale, bottom * scale}}
                 }
             };
 
