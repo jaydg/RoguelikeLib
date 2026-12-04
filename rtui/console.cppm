@@ -14,6 +14,7 @@ export module rtui.console;
 export import rtui.display;
 export import rtui.screen;
 export import rtui.terminal;
+export import rtui.windows;
 import std;
 
 export namespace RL
@@ -39,6 +40,14 @@ public:
 
     /// Forgets what is shown, so that the next screen is shown whole.
     virtual void Invalidate() = 0;
+
+    /// A painter for the windows over the next screen shown, for a console
+    /// that draws them in a way of its own; none for one that shows them in
+    /// the screen's cells, where they are drawn into the screen.
+    [[nodiscard]] virtual CPainter* WindowPainter()
+    {
+        return nullptr;
+    }
 };
 
 /// The console of the terminal the program runs in: raw mode on the

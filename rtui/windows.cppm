@@ -139,6 +139,10 @@ private:
 
     std::string title;
     std::optional<std::string> frame_title;
+
+    // The look of its frame, for a painter that draws frames of more than
+    // one look: a name it knows, empty for its first
+    std::string style;
     SRect floating;
     Size min_size;
     EWindowOptions options;
@@ -199,6 +203,21 @@ public:
     }
 
     std::vector<SHit> hits;
+
+    // What a painter that does not draw in cells draws inside the window:
+    // its content, by default; a window that scrolls it, the content in a
+    // part that scrolls
+    [[nodiscard]] virtual SContent Shown()
+    {
+        return Content();
+    }
+
+    // Told the room inside its frame, before such a painter draws it, as
+    // Draw() is told it in cells
+    virtual void Prepare(const SRect& inside)
+    {
+        static_cast<void>(inside);
+    }
 
     // Draws what the window shows into `inside`, the window within its
     // frame, which has been cleared, in cells: by default its content.
@@ -261,6 +280,16 @@ public:
         title = std::move(a_title);
     }
 
+    void setStyle(std::string a_style)
+    {
+        style = std::move(a_style);
+    }
+
+    [[nodiscard]] const std::string& getStyle() const
+    {
+        return style;
+    }
+
     // An optional frame heading independent of the window's tab label.
     void setFrameTitle(std::string heading)
     {
@@ -317,7 +346,8 @@ struct STabLook {
 // A window's frame, as it is drawn: where, its title, whether it is the
 // window on top, whether it has a close button and a corner to resize it
 // by; the tabs of its group under the title, if it has room for them, the
-// strip they are in its second row; and whether it is docked
+// strip they are in its second row; whether it is docked; and its look,
+// as its window names it
 struct SFrameLook {
     SRect frame;
     std::string title;
@@ -326,6 +356,7 @@ struct SFrameLook {
     bool grip = false;
     std::optional<std::vector<STabLook>> tabs = std::nullopt;
     EDock dock = EDock::None;
+    std::string style = {};
 };
 
 // A scroll bar on a frame's edge: upright or across, the track it runs
@@ -1277,7 +1308,8 @@ private:
             .closable = !window.hasOption(EWindowOptions::NoClose) && (allow_tab_closing || window.tab_group == 0),
             .grip = window.dock == EDock::None && !window.hasOption(EWindowOptions::NoResize),
             .tabs = std::nullopt,
-            .dock = window.dock
+            .dock = window.dock,
+            .style = window.style
         };
 
         if (HasTabs(window)) {

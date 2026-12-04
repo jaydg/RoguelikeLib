@@ -355,6 +355,37 @@ public:
     }
 
     // How many cells text with markup takes once printed
+    // Walks through text with markup and calls `put` with each run of it in
+    // one colour, as UTF-8, and that colour: to draw it otherwise than in
+    // cells, in a font of any width, say
+    template <typename Put>
+    void ForEachRun(std::string_view markup, std::uint32_t rgb, Put&& put) const
+    {
+        std::string run;
+        std::uint32_t colour = rgb;
+
+        ForEachGlyph(markup, rgb, [&](char32_t glyph, std::uint32_t glyph_colour) {
+            if (glyph_colour != colour && !run.empty()) {
+                put(std::string_view(run), colour);
+                run.clear();
+            }
+
+            colour = glyph_colour;
+            run += EncodeUTF8(glyph);
+        });
+
+        if (!run.empty()) {
+            put(std::string_view(run), colour);
+        }
+    }
+
+    // The tag of the colour text with markup ends in, as written, to begin
+    // the next line of it with; none if it has none
+    [[nodiscard]] std::string EndingTag(std::string_view markup) const
+    {
+        return LastTag(markup, {});
+    }
+
     [[nodiscard]] std::size_t TextWidth(std::string_view markup) const
     {
         std::size_t width = 0;

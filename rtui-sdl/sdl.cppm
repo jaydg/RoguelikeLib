@@ -10,6 +10,14 @@
 // what it lacks. A glyph is rendered once, white, and kept as a texture,
 // which is tinted with each cell's colour; one wider or taller than a cell
 // is scaled down into it.
+//
+// The windows it draws itself, over the grid, if it is given a font for
+// them (WindowPainter()): their frames of painted images, their content in
+// that font, of any width, a row of text as high as a cell, so that rows,
+// scrolling and clicks are as in cells. The map under a window shows
+// through it, dimmed. What it is asked to draw it keeps, and draws once the
+// grid is drawn; the whole frame goes to a texture first, to show again
+// whenever the window asks for it.
 //////////////////////////////////////////////////////////////////////////
 
 module;
@@ -20,6 +28,7 @@ module;
 export module rtui.sdl;
 
 export import rtui.console;
+import rtui.utf8;
 import std;
 
 namespace RL
@@ -119,6 +128,54 @@ std::optional<EKey> NamedKey(SDL_Keycode code)
 export namespace RL
 {
 
+/// The look of a window's frame: an image of all of it, its middle
+/// transparent, and where its corners end in it (left, top, right, bottom,
+/// in its pixels); how much smaller or larger it is drawn. Strips of its
+/// plain edges, repeated along them (top, right, bottom, left), where they
+/// are given, else the image's own edges stretched; an ornament laid over
+/// the middle of its top edge; and a plate its title is laid on, whose
+/// ends are kept as it grows with the title.
+struct SFrameArt {
+    std::filesystem::path image;
+    std::array<float, 4> corners{};
+    float scale = 0.5F;
+    std::array<std::filesystem::path, 4> edges{};
+    std::filesystem::path ornament;
+    std::filesystem::path plate;
+    float plate_ends = 0;
+};
+
+/// An image drawn larger or smaller as needed, keeping its ends, of so
+/// many of its pixels, along its longer side.
+struct SPieceArt {
+    std::filesystem::path image;
+    float ends = 0;
+};
+
+/// How a console draws windows itself: their font, as a list, the first
+/// that has a glyph drawing it, and in bold; its size in points (0, as high
+/// as a row of the grid); the frames, by the styles windows name, the
+/// first for those that name none of them; the pieces of every window; and
+/// how much of the map under a window is hidden by its ground.
+struct SWindowArt {
+    std::vector<std::filesystem::path> fonts;
+    std::vector<std::filesystem::path> bold_fonts;
+    float points = 0;
+    std::vector<std::pair<std::string, SFrameArt>> frames;
+    std::filesystem::path close;
+    std::filesystem::path grip;
+    SPieceArt tab_shown;
+    SPieceArt tab_behind;
+    SPieceArt scroll_track;
+    SPieceArt scroll_thumb;
+    SPieceArt selection;
+    SPieceArt input;
+    SPieceArt divider;
+    SPieceArt tooltip;
+    float pieces_scale = 0.5F;
+    float ground = 0.8F;
+};
+
 /// A console in a window of its own. There can only be one at a time.
 class CSdlConsole final : public CConsole
 {
@@ -142,6 +199,22 @@ private:
     // What is shown, to draw again when the window asks for it
     std::vector<SCell> shown;
     Size shown_size = Size(0, 0);
+
+    // The screen shown last, for its colours of markup; and the frame
+    // drawn of it, with the windows over it, until it is shown
+    CScreen last;
+    SDL_Texture* canvas = nullptr;
+    bool unshown = false;
+
+    // The windows' font, and the art of their frames and pieces, by file
+    SWindowArt art;
+    TTF_Font* ui = nullptr;
+    TTF_Font* ui_bold = nullptr;
+    std::vector<TTF_Font*> ui_fallbacks;
+    std::map<std::filesystem::path, SDL_Texture*> images;
+
+    // Runs of text rendered white, in regular and bold, by their text
+    std::unordered_map<std::string, SDL_Texture*> runs;
 
     std::deque<SKey> pending;
     std::optional<Position> mouse_cell;
@@ -357,7 +430,8 @@ private:
         return true;
     }
 
-    void Draw()
+    // The grid of cells, onto what is drawn on now
+    void DrawGrid()
     {
         SetDrawColour(renderer, background);
         SDL_RenderClear(renderer);
@@ -397,9 +471,826 @@ private:
                 SDL_RenderTexture(renderer, texture, nullptr, &target);
             }
         }
+    }
+
+    // The frame drawn last, shown
+    void Present()
+    {
+        SDL_SetRenderTarget(renderer, nullptr);
+        SetDrawColour(renderer, background);
+        SDL_RenderClear(renderer);
+
+        if (canvas != nullptr) {
+            SDL_RenderTexture(renderer, canvas, nullptr, nullptr);
+        }
 
         SDL_RenderPresent(renderer);
+        unshown = false;
     }
+
+    // ---- Drawing in pixels ---------------------------------------------
+
+    // An image, loaded once; none if it cannot be
+    SDL_Texture* Image(const std::filesystem::path& file)
+    {
+        if (file.empty()) {
+            return nullptr;
+        }
+
+        if (const auto found = images.find(file); found != images.end()) {
+            return found->second;
+        }
+
+        SDL_Texture* texture = nullptr;
+
+        if (SDL_Surface* surface = SDL_LoadPNG(file.string().c_str())) {
+            texture = SDL_CreateTextureFromSurface(renderer, surface);
+            SDL_DestroySurface(surface);
+        }
+
+        images.emplace(file, texture);
+        return texture;
+    }
+
+    [[nodiscard]] static SDL_FPoint SizeOf(SDL_Texture* texture)
+    {
+        float width = 0;
+        float height = 0;
+        SDL_GetTextureSize(texture, &width, &height);
+        return {width, height};
+    }
+
+    // A rectangle of cells, in pixels
+    [[nodiscard]] SDL_FRect Px(const SRect& rect) const
+    {
+        return {static_cast<float>(rect.corner.x * static_cast<std::size_t>(cell_width)),
+                static_cast<float>(rect.corner.y * static_cast<std::size_t>(cell_height)),
+                static_cast<float>(rect.size.x * static_cast<std::size_t>(cell_width)),
+                static_cast<float>(rect.size.y * static_cast<std::size_t>(cell_height))};
+    }
+
+    // The cells a rectangle of pixels lies on
+    [[nodiscard]] SRect Cells(const SDL_FRect& rect) const
+    {
+        const auto x = static_cast<std::size_t>(std::max(0.0F, rect.x) / static_cast<float>(cell_width));
+        const auto y = static_cast<std::size_t>(std::max(0.0F, rect.y) / static_cast<float>(cell_height));
+        const auto right = static_cast<std::size_t>(std::ceil(std::max(0.0F, rect.x + rect.w) / static_cast<float>(cell_width)));
+        const auto bottom = static_cast<std::size_t>(std::ceil(std::max(0.0F, rect.y + rect.h) / static_cast<float>(cell_height)));
+        return {Position(x, y), Size(std::max(right, x + 1) - x, std::max(bottom, y + 1) - y)};
+    }
+
+    void Fill(const SDL_FRect& rect, std::uint32_t rgb, Uint8 alpha)
+    {
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(renderer, static_cast<Uint8>(rgb >> 16), static_cast<Uint8>(rgb >> 8), static_cast<Uint8>(rgb), alpha);
+        SDL_RenderFillRect(renderer, &rect);
+    }
+
+    // A piece drawn into a rectangle, its ends kept along its longer side
+    void Piece(const SPieceArt& piece, const SDL_FRect& rect, Uint8 alpha = 255)
+    {
+        SDL_Texture* texture = Image(piece.image);
+
+        if (texture == nullptr || rect.w <= 0 || rect.h <= 0) {
+            return;
+        }
+
+        const SDL_FPoint size = SizeOf(texture);
+        SDL_SetTextureAlphaMod(texture, alpha);
+
+        if (size.x >= size.y) {
+            const float scale = rect.h / size.y;
+            SDL_RenderTexture9Grid(renderer, texture, nullptr, piece.ends, piece.ends, 0, 0, scale, &rect);
+        } else {
+            const float scale = rect.w / size.x;
+            SDL_RenderTexture9Grid(renderer, texture, nullptr, 0, 0, piece.ends, piece.ends, scale, &rect);
+        }
+
+        SDL_SetTextureAlphaMod(texture, 255);
+    }
+
+    // A run of text, white, to be tinted
+    SDL_Texture* Run(std::string_view text, bool bold)
+    {
+        std::string key = (bold ? "b" : "r") + std::string(text);
+
+        if (const auto found = runs.find(key); found != runs.end()) {
+            return found->second;
+        }
+
+        if (runs.size() > 4000) {
+            for (SDL_Texture* texture : runs | std::views::values) {
+                if (texture != nullptr) {
+                    SDL_DestroyTexture(texture);
+                }
+            }
+
+            runs.clear();
+        }
+
+        SDL_Texture* texture = nullptr;
+        TTF_Font* font = bold && ui_bold != nullptr ? ui_bold : ui;
+
+        if (SDL_Surface* surface = TTF_RenderText_Blended(font, text.data(), text.size(), SDL_Color{255, 255, 255, 255})) {
+            texture = SDL_CreateTextureFromSurface(renderer, surface);
+            SDL_DestroySurface(surface);
+        }
+
+        runs.emplace(std::move(key), texture);
+        return texture;
+    }
+
+    // How wide text with markup is in the windows' font
+    [[nodiscard]] float Measure(std::string_view markup, bool bold = false)
+    {
+        float width = 0;
+
+        last.ForEachRun(markup, last.getTextColour(), [&](std::string_view text, std::uint32_t) {
+            int w = 0;
+            int h = 0;
+            TTF_GetStringSize(bold && ui_bold != nullptr ? ui_bold : ui, text.data(), text.size(), &w, &h);
+            width += static_cast<float>(w);
+        });
+
+        return width;
+    }
+
+    // Text with markup on a row, from a pixel on, cut off at a width
+    void Text(float x, float row_y, std::string_view markup, float width, bool bold = false, Uint8 alpha = 255)
+    {
+        const SDL_Rect clip{static_cast<int>(x), static_cast<int>(row_y), static_cast<int>(std::max(0.0F, width)), cell_height};
+        SDL_SetRenderClipRect(renderer, &clip);
+
+        last.ForEachRun(markup, last.getTextColour(), [&](std::string_view text, std::uint32_t colour) {
+            SDL_Texture* texture = Run(text, bold);
+
+            if (texture == nullptr) {
+                return;
+            }
+
+            const SDL_FPoint size = SizeOf(texture);
+            const SDL_FRect at{x, row_y + (static_cast<float>(cell_height) - size.y) / 2, size.x, size.y};
+            SDL_SetTextureColorMod(texture, static_cast<Uint8>(colour >> 16), static_cast<Uint8>(colour >> 8), static_cast<Uint8>(colour));
+            SDL_SetTextureAlphaMod(texture, alpha);
+            SDL_RenderTexture(renderer, texture, nullptr, &at);
+            x += size.x;
+        });
+
+        SDL_SetRenderClipRect(renderer, nullptr);
+    }
+
+    // Text with markup wrapped to a width of pixels, between words, a line
+    // going on in the colour the one before it ended in
+    [[nodiscard]] std::vector<std::string> Wrap(std::string_view markup, float width)
+    {
+        std::vector<std::string> lines;
+        std::string line;
+        float used = 0;
+        const float space = Measure(" ");
+        std::size_t pos = 0;
+
+        while (pos < markup.size()) {
+            const std::size_t end = std::min(markup.find(' ', pos), markup.size());
+            const std::string_view word = markup.substr(pos, end - pos);
+            pos = end + 1;
+
+            if (word.empty()) {
+                continue;
+            }
+
+            const float wide = Measure(word);
+
+            if (!line.empty() && used + space + wide > width) {
+                const std::string colour = last.EndingTag(line);
+                lines.push_back(std::move(line));
+                line = colour + std::string(word);
+                used = wide;
+            } else {
+                line += (line.empty() ? "" : " ") + std::string(word);
+                used += (used > 0 ? space : 0) + wide;
+            }
+        }
+
+        if (!line.empty()) {
+            lines.push_back(std::move(line));
+        }
+
+        return lines;
+    }
+
+    // Where content is laid out: a pixel to start at and a width, a row of
+    // the grid to start at and how many there are; the rows of the content
+    // scrolled past, and whether it is drawn or only measured
+    struct SArea {
+        float x = 0;
+        float width = 0;
+        std::size_t row = 0;
+        std::size_t rows = 0;
+        std::size_t skip = 0;
+        bool draw = true;
+    };
+
+    // The pixel row a row of content is drawn at, if it shows
+    [[nodiscard]] std::optional<float> RowAt(const SArea& area, std::size_t line) const
+    {
+        if (!area.draw || line < area.skip || line - area.skip >= area.rows) {
+            return std::nullopt;
+        }
+
+        return static_cast<float>((area.row + line - area.skip) * static_cast<std::size_t>(cell_height));
+    }
+
+    void Hit(std::vector<SHit>* hits, const SDL_FRect& rect, const std::optional<std::string>& link, std::optional<std::size_t> anchor)
+    {
+        if (hits != nullptr && (link || anchor)) {
+            hits->push_back({Cells(rect), link, anchor});
+        }
+    }
+
+    // Lays content out in an area, drawing it there if it is to; returns how
+    // many rows it took, scrolled past or not
+    std::size_t Lay(const SContent& content, const SArea& area, std::vector<SHit>* hits)
+    {
+        std::size_t line = 0;
+        const float space = Measure(" ");
+
+        for (const SBlock& block : content) {
+            if (const auto* paragraph = std::get_if<SParagraph>(&block)) {
+                if (paragraph->markup.empty()) {
+                    ++line;
+                    continue;
+                }
+
+                for (const std::string& text : Wrap(paragraph->markup, area.width)) {
+                    if (const auto y = RowAt(area, line)) {
+                        Text(area.x, *y, text, area.width);
+                    }
+
+                    ++line;
+                }
+            } else if (const auto* table = std::get_if<STable>(&block)) {
+                if (table->columns.empty()) {
+                    continue;
+                }
+
+                // Each column but the last as wide as its widest, and a
+                // space, the text of the next not touching it; and at least
+                // as wide as it is in cells, an en a cell
+                const float en = Measure("n");
+                std::vector<float> widths(table->columns.size() - 1, 0);
+
+                for (std::size_t column = 0; column < widths.size(); ++column) {
+                    widths[column] = static_cast<float>(table->columns[column].cells) * en;
+                }
+
+                for (const auto& row : table->rows) {
+                    for (std::size_t column = 0; column < widths.size() && column < row.size(); ++column) {
+                        if (!row[column].empty()) {
+                            widths[column] = std::max(widths[column], Measure(row[column]) + space);
+                        }
+                    }
+                }
+
+                for (const auto& row : table->rows) {
+                    float x = area.x;
+                    const auto top = RowAt(area, line);
+
+                    for (std::size_t column = 0; column < widths.size(); ++column) {
+                        const SColumn& shape = table->columns[column];
+                        x += static_cast<float>(shape.gap) * space;
+                        const std::string_view text = column < row.size() ? std::string_view(row[column]) : std::string_view();
+
+                        if (top) {
+                            Text(shape.right ? x + widths[column] - space - Measure(text) : x, *top, text, area.x + area.width - x);
+                        }
+
+                        x += widths[column];
+                    }
+
+                    const SColumn& end = table->columns.back();
+                    x += static_cast<float>(end.gap) * space;
+                    const std::string_view text = table->columns.size() - 1 < row.size() ? std::string_view(row.back()) : std::string_view();
+                    const float room = std::max(area.x + area.width - x, space);
+                    std::vector<std::string> wrapped = text.empty() ? std::vector<std::string>{} : Wrap(text, room);
+
+                    if (wrapped.empty()) {
+                        wrapped.emplace_back();
+                    }
+
+                    for (const std::string& part : wrapped) {
+                        if (const auto y = RowAt(area, line)) {
+                            Text(end.right && wrapped.size() == 1 ? area.x + area.width - Measure(part) : x, *y, part, area.x + area.width - x);
+                        }
+
+                        ++line;
+                    }
+                }
+            } else if (const auto* flow = std::get_if<SFlow>(&block)) {
+                if (flow->words.empty()) {
+                    continue;
+                }
+
+                float used = 0;
+
+                // Words in rows, as in cells: a joined word goes on with the
+                // one before it, a separator neither begins nor ends a row
+                std::vector<std::vector<std::size_t>> laid(1);
+
+                for (std::size_t index = 0; index < flow->words.size(); ++index) {
+                    const SWord& word = flow->words[index];
+                    const float wide = Measure(word.markup);
+                    const float gap = word.joined ? 0 : space;
+
+                    if (word.separator && (used == 0 || used + gap + wide > area.width)) {
+                        continue;
+                    }
+
+                    if (used > 0 && used + gap + wide > area.width) {
+                        if (word.joined && laid.back().size() > 1) {
+                            const std::size_t before = laid.back().back();
+                            laid.back().pop_back();
+                            used = Measure(flow->words[before].markup);
+                            laid.emplace_back(1, before);
+                        } else {
+                            if (flow->words[laid.back().back()].separator) {
+                                laid.back().pop_back();
+                            }
+
+                            laid.emplace_back();
+                            used = 0;
+                        }
+                    }
+
+                    used += (used > 0 ? gap : 0) + wide;
+                    laid.back().push_back(index);
+                }
+
+                for (const auto& row : laid) {
+                    const auto y = RowAt(area, line);
+                    float x = area.x;
+
+                    for (std::size_t at = 0; at < row.size(); ++at) {
+                        const SWord& word = flow->words[row[at]];
+                        const float wide = Measure(word.markup);
+                        x += at > 0 && !word.joined ? space : 0;
+
+                        if (y) {
+                            const SDL_FRect rect{x, *y, wide, static_cast<float>(cell_height)};
+
+                            if (word.inverse) {
+                                Piece(art.selection, {x - space / 2, *y, wide + space, static_cast<float>(cell_height)});
+                            }
+
+                            Text(x, *y, word.markup, area.x + area.width - x);
+                            Hit(hits, rect, word.link, word.anchor);
+                        }
+
+                        x += wide;
+                    }
+
+                    ++line;
+                }
+            } else if (const auto* row = std::get_if<SRow>(&block)) {
+                if (const auto y = RowAt(area, line)) {
+                    const SDL_FRect whole{area.x, *y, area.width, static_cast<float>(cell_height)};
+                    const float wide = Measure(row->markup);
+                    const float x = row->right ? area.x + area.width - wide : area.x + static_cast<float>(row->indent) * space;
+
+                    if (row->highlight) {
+                        Piece(art.selection, whole);
+                    }
+
+                    Text(x, *y, row->markup, area.x + area.width - x);
+                    Hit(hits, whole, row->link, std::nullopt);
+                }
+
+                ++line;
+            } else if (const auto* input = std::get_if<SInput>(&block)) {
+                if (const auto y = RowAt(area, line)) {
+                    std::string shown = input->style;
+
+                    for (const char c : input->text) {
+                        shown += c == '<' ? std::string("<<") : std::string(1, c);
+                    }
+
+                    const float prompt = Measure(input->prompt);
+                    Piece(art.input, {area.x + prompt, *y, area.width - prompt, static_cast<float>(cell_height)});
+                    Text(area.x, *y, input->prompt, area.width);
+                    const float after = area.x + prompt + space / 2;
+                    Text(after, *y, shown, area.x + area.width - after);
+                    const float caret = after + Measure(shown);
+                    Text(caret, *y, input->caret.value_or("_"), area.x + area.width - caret, !input->caret);
+                }
+
+                ++line;
+            } else if (const auto* list = std::get_if<SList>(&block)) {
+                if (list->list == nullptr) {
+                    continue;
+                }
+
+                const CList& items = *list->list;
+                const std::size_t first = items.getScrollInfo() ? items.getScrollInfo()->offset.y : 0;
+                const bool keys = std::ranges::any_of(std::views::iota(std::size_t{0}, items.getItems().size()), [&](std::size_t index) {
+                    return items.getShortcut(index) != 0;
+                });
+
+                for (std::size_t index = first; index < items.getItems().size(); ++index) {
+                    const auto y = RowAt(area, line);
+
+                    if (area.draw && !y && line >= area.skip) {
+                        break;
+                    }
+
+                    if (y) {
+                        const SDL_FRect whole{area.x, *y, area.width, static_cast<float>(cell_height)};
+                        const Uint8 alpha = items.isEnabled(index) ? 255 : 128;
+
+                        if (items.getSelected() == index) {
+                            Piece(art.selection, whole);
+                        }
+
+                        float x = area.x;
+
+                        if (keys) {
+                            if (const char32_t key = items.getShortcut(index)) {
+                                Text(x, *y, std::string("<key>") + EncodeUTF8(key), area.width, true, alpha);
+                            }
+
+                            x += Measure("M ");
+                        }
+
+                        std::string label = items.getItems()[index];
+
+                        if (!items.getMarkup()) {
+                            std::string escaped;
+
+                            for (const char c : label) {
+                                escaped += c == '<' ? std::string("<<") : std::string(1, c);
+                            }
+
+                            label = std::move(escaped);
+                        }
+
+                        Text(x, *y, label, area.x + area.width - x, false, alpha);
+                    }
+
+                    ++line;
+                }
+
+                if (!area.draw) {
+                    continue;
+                }
+
+                line = std::max(line, area.skip + area.rows);
+            } else if (const auto* rule = std::get_if<SRule>(&block)) {
+                const auto y = RowAt(area, line);
+
+                if (area.width <= static_cast<float>(cell_width) * 1.5F) {
+                    if (area.draw) {
+                        const float top = static_cast<float>(area.row * static_cast<std::size_t>(cell_height));
+                        Piece(art.divider, {area.x + (area.width - static_cast<float>(cell_width) / 2) / 2, top,
+                                            static_cast<float>(cell_width) / 2, static_cast<float>(area.rows * static_cast<std::size_t>(cell_height))},
+                              rule->faint ? 128 : 255);
+                    }
+
+                    line = std::max(line, area.skip + area.rows);
+                } else {
+                    if (y) {
+                        Piece(art.divider, {area.x, *y + static_cast<float>(cell_height) / 4, area.width, static_cast<float>(cell_height) / 2},
+                              rule->faint ? 128 : 255);
+                    }
+
+                    ++line;
+                }
+            } else if (const auto* split = std::get_if<SSplit>(&block)) {
+                // As in cells, in rows down, in pixels across
+                const std::size_t rows_left = area.rows > line - std::min(line, area.skip) ? area.rows - (line - std::min(line, area.skip)) : 0;
+                const float total = split->across ? area.width : static_cast<float>(rows_left);
+                std::vector<float> sizes(split->parts.size(), 0);
+                float given = 0;
+                std::size_t sharing = 0;
+                const float unit = split->across ? static_cast<float>(cell_width) : 1.0F;
+
+                for (std::size_t index = 0; index < split->parts.size(); ++index) {
+                    const SPart& part = split->parts[index];
+
+                    if (part.cells == 0 && part.percent == 0 && !part.fit) {
+                        ++sharing;
+                        continue;
+                    }
+
+                    float size = part.percent > 0 ? std::floor(total * static_cast<float>(part.percent) / 100) : total;
+
+                    if (part.cells > 0) {
+                        size = std::min(size, static_cast<float>(part.cells) * unit);
+                    }
+
+                    if (part.fit) {
+                        float fitted = 0;
+
+                        if (split->across) {
+                            for (const SBlock& inner : part.content) {
+                                if (const auto* fitting = std::get_if<SRow>(&inner)) {
+                                    fitted = std::max(fitted, Measure(fitting->markup) + static_cast<float>(fitting->indent) * space);
+                                }
+                            }
+                        } else {
+                            fitted = static_cast<float>(Lay(part.content, {area.x, area.width, 0, 0, 0, false}, nullptr));
+                        }
+
+                        size = std::min(size, fitted);
+                    }
+
+                    size = std::min(size, total - given);
+
+                    if (part.leaves > 0 && total - given - size < static_cast<float>(part.leaves) * unit) {
+                        size = 0;
+                    }
+
+                    sizes[index] = size;
+                    given += size;
+                }
+
+                for (std::size_t index = 0, shared = 0; index < split->parts.size(); ++index) {
+                    const SPart& part = split->parts[index];
+
+                    if (part.cells == 0 && part.percent == 0 && !part.fit) {
+                        ++shared;
+                        const float left = total - given;
+                        sizes[index] = shared == sharing ? left : std::floor(left / static_cast<float>(sharing - shared + 1));
+                        given += sizes[index];
+                    }
+                }
+
+                if (area.draw) {
+                    float at = 0;
+                    const std::size_t start = area.row + (line - std::min(line, area.skip));
+
+                    for (std::size_t index = 0; index < split->parts.size(); ++index) {
+                        if (sizes[index] > 0) {
+                            const SArea part = split->across ?
+                                               SArea{area.x + at, sizes[index], start, rows_left, 0, true} :
+                                               SArea{area.x, area.width, start + static_cast<std::size_t>(at), static_cast<std::size_t>(sizes[index]), 0, true};
+                            Lay(split->parts[index].content, part, hits);
+                        }
+
+                        at += sizes[index];
+                    }
+                }
+
+                line = std::max(line + 1, area.skip + area.rows);
+            } else if (const auto* scroll = std::get_if<SScroll>(&block)) {
+                const std::size_t rows_left = area.rows > line - std::min(line, area.skip) ? area.rows - (line - std::min(line, area.skip)) : 0;
+                const std::size_t total = Lay(scroll->content, {area.x, area.width, 0, 0, 0, false}, nullptr);
+
+                if (area.draw && scroll->state != nullptr) {
+                    CScroll& state = *scroll->state;
+                    state.Lay(total, rows_left);
+
+                    // The anchor asked for brought into sight
+                    if (state.reveal) {
+                        std::vector<SHit> all;
+                        Lay(scroll->content, {area.x, area.width, 0, total, 0, true}, &all);
+                        static_cast<void>(all);
+                        state.reveal.reset();
+                    }
+
+                    Lay(scroll->content, {area.x, area.width, area.row + (line - std::min(line, area.skip)), rows_left, state.getFirst(), true}, hits);
+                } else if (area.draw) {
+                    Lay(scroll->content, {area.x, area.width, area.row + (line - std::min(line, area.skip)), rows_left, 0, true}, hits);
+                }
+
+                line = area.draw ? std::max(line + 1, area.skip + area.rows) : line + total;
+            }
+        }
+
+        return line;
+    }
+
+    // ---- Frames ----------------------------------------------------------
+
+    [[nodiscard]] const SFrameArt* FrameArt(std::string_view style) const
+    {
+        for (const auto& [name, frame] : art.frames) {
+            if (name == style) {
+                return &frame;
+            }
+        }
+
+        return art.frames.empty() ? nullptr : &art.frames.front().second;
+    }
+
+    // A frame of the art given, round a rectangle of pixels; its look
+    // brighter when it is the one on top
+    void FrameOf(const SFrameArt& frame, const SDL_FRect& rect, bool focused)
+    {
+        SDL_Texture* image = Image(frame.image);
+
+        if (image == nullptr) {
+            Fill({rect.x, rect.y, rect.w, 2}, 0x8a6a40, 255);
+            Fill({rect.x, rect.y + rect.h - 2, rect.w, 2}, 0x8a6a40, 255);
+            Fill({rect.x, rect.y, 2, rect.h}, 0x8a6a40, 255);
+            Fill({rect.x + rect.w - 2, rect.y, 2, rect.h}, 0x8a6a40, 255);
+            return;
+        }
+
+        const Uint8 tint = focused ? 255 : 190;
+        const auto tinted = [&](SDL_Texture* texture) {
+            SDL_SetTextureColorMod(texture, tint, tint, tint);
+        };
+        const float scale = frame.scale;
+        const SDL_FPoint size = SizeOf(image);
+        const auto [left, top, right, bottom] = frame.corners;
+        tinted(image);
+
+        const std::array<SDL_Texture*, 4> strips{Image(frame.edges[0]), Image(frame.edges[1]), Image(frame.edges[2]), Image(frame.edges[3])};
+
+        if (std::ranges::any_of(strips, [](SDL_Texture* strip) {
+        return strip == nullptr;
+    })) {
+            SDL_RenderTexture9Grid(renderer, image, nullptr, left, right, top, bottom, scale, &rect);
+        } else {
+            // The edges repeated along, then the corners over their ends
+            const float thick_x = SizeOf(strips[0]).y * scale;
+            const float thick_y = SizeOf(strips[1]).x * scale;
+
+            for (SDL_Texture* strip : strips) {
+                tinted(strip);
+            }
+
+            const SDL_FRect top_edge{rect.x + left * scale, rect.y, rect.w - (left + right) * scale, thick_x};
+            const SDL_FRect bottom_edge{rect.x + left * scale, rect.y + rect.h - thick_x, rect.w - (left + right) * scale, thick_x};
+            const SDL_FRect left_edge{rect.x, rect.y + top * scale, thick_y, rect.h - (top + bottom) * scale};
+            const SDL_FRect right_edge{rect.x + rect.w - thick_y, rect.y + top * scale, thick_y, rect.h - (top + bottom) * scale};
+            SDL_RenderTextureTiled(renderer, strips[0], nullptr, scale, &top_edge);
+            SDL_RenderTextureTiled(renderer, strips[2], nullptr, scale, &bottom_edge);
+            SDL_RenderTextureTiled(renderer, strips[3], nullptr, scale, &left_edge);
+            SDL_RenderTextureTiled(renderer, strips[1], nullptr, scale, &right_edge);
+
+            const std::array<std::pair<SDL_FRect, SDL_FRect>, 4> corners{{
+                    {{0, 0, left, top}, {rect.x, rect.y, left * scale, top * scale}},
+                    {{size.x - right, 0, right, top}, {rect.x + rect.w - right * scale, rect.y, right * scale, top * scale}},
+                    {{0, size.y - bottom, left, bottom}, {rect.x, rect.y + rect.h - bottom * scale, left * scale, bottom * scale}},
+                    {{size.x - right, size.y - bottom, right, bottom}, {rect.x + rect.w - right * scale, rect.y + rect.h - bottom * scale, right * scale, bottom * scale}}
+                }
+            };
+
+            for (const auto& [from, to] : corners) {
+                SDL_RenderTexture(renderer, image, &from, &to);
+            }
+        }
+
+        if (SDL_Texture* ornament = Image(frame.ornament)) {
+            tinted(ornament);
+            const SDL_FPoint at = SizeOf(ornament);
+            const SDL_FRect to{rect.x + (rect.w - at.x * scale) / 2, rect.y - at.y * scale / 4, at.x * scale, at.y * scale};
+            SDL_RenderTexture(renderer, ornament, nullptr, &to);
+        }
+    }
+
+    void DrawFrame(const SFrameLook& look)
+    {
+        const SDL_FRect rect = Px(look.frame);
+        const SFrameArt* frame = FrameArt(look.style);
+
+        // The ground: the map under it dimmed, as it shows through
+        Fill(rect, 0x000000, static_cast<Uint8>(std::clamp(art.ground, 0.0F, 1.0F) * 255));
+
+        if (frame != nullptr) {
+            FrameOf(*frame, rect, look.focused);
+        }
+
+        const float row = static_cast<float>(cell_height);
+        const std::string title = std::string(look.focused ? "<#f0e0b0>" : "<#b0a080>") + look.title;
+        const float wide = Measure(title);
+
+        // The title on its plate, in the middle of the top, or after the
+        // corner on the edge
+        if (frame != nullptr && Image(frame->plate) != nullptr) {
+            const float ends = frame->plate_ends * frame->scale;
+            const SDL_FRect plate{rect.x + (rect.w - wide - 2 * ends) / 2, rect.y - row * 0.25F, wide + 2 * ends, row * 1.5F};
+            Piece({frame->plate, frame->plate_ends}, plate);
+            Text(plate.x + ends, rect.y, "<#2a1a0a>" + look.title, wide + 1);
+        } else {
+            const float x = rect.x + row * 1.5F;
+            Fill({x - 4, rect.y + 2, wide + 8, row - 4}, 0x000000, 160);
+            Text(x, rect.y, title, std::max(0.0F, rect.w - row * 3));
+        }
+
+        if (look.closable) {
+            if (SDL_Texture* close = Image(art.close)) {
+                const SDL_FRect to{rect.x + rect.w - row * 1.6F, rect.y + row * 0.05F, row * 0.9F, row * 0.9F};
+                SDL_RenderTexture(renderer, close, nullptr, &to);
+            }
+        }
+
+        if (look.grip) {
+            if (SDL_Texture* grip = Image(art.grip)) {
+                const SDL_FRect to{rect.x + rect.w - row, rect.y + rect.h - row, row, row};
+                SDL_RenderTexture(renderer, grip, nullptr, &to);
+            }
+        }
+
+        if (look.tabs) {
+            for (const STabLook& tab : *look.tabs) {
+                const SDL_FRect box = Px(tab.box);
+                Piece(tab.active ? art.tab_shown : art.tab_behind, box);
+                const float name = Measure(tab.title, tab.active);
+                Text(box.x + (box.w - name) / 2, box.y, (tab.active ? "<#2a1a0a>" : "<#d0c0a0>") + tab.title, box.w, tab.active);
+            }
+        }
+    }
+
+    void DrawScrollBar(const SScrollLook& bar)
+    {
+        const SDL_FRect track = Px(bar.track);
+        const float cell = bar.vertical ? static_cast<float>(cell_height) : static_cast<float>(cell_width);
+        Piece(art.scroll_track, track, bar.focused ? 255 : 190);
+        const SDL_FRect thumb = bar.vertical ?
+                                SDL_FRect{track.x, track.y + static_cast<float>(bar.start) * cell, track.w, static_cast<float>(bar.thumb) * cell} :
+                                SDL_FRect{track.x + static_cast<float>(bar.start) * cell, track.y, static_cast<float>(bar.thumb) * cell, track.h};
+        Piece(art.scroll_thumb, thumb, bar.focused ? 255 : 190);
+    }
+
+    void DrawPopup(const SPopupLook& popup, const SContent& content)
+    {
+        const SDL_FRect rect = Px(popup.box);
+
+        if (SDL_Texture* panel = Image(art.tooltip.image)) {
+            // The parchment darkened, for light text on it
+            SDL_SetTextureColorMod(panel, 120, 105, 90);
+            SDL_RenderTexture9Grid(renderer, panel, nullptr, art.tooltip.ends, art.tooltip.ends, art.tooltip.ends, art.tooltip.ends,
+                                   art.pieces_scale, &rect);
+        } else {
+            Fill(rect, 0x201810, 235);
+        }
+
+        if (!popup.title.empty()) {
+            Text(rect.x + static_cast<float>(cell_width), rect.y, popup.title, rect.w - 2 * static_cast<float>(cell_width));
+        }
+
+        const SRect inner = popup.box.Inset(1);
+        const SDL_FRect at = Px(inner);
+        Lay(content, {at.x, at.w, inner.corner.y, inner.size.y, 0, true}, nullptr);
+    }
+
+    // What the windows' painter was asked to draw, kept until the grid is
+    // drawn
+    class CPixelPainter final : public CPainter
+    {
+    private:
+        CSdlConsole& console;
+        std::vector<std::function<void()>> drawing;
+
+    public:
+        explicit CPixelPainter(CSdlConsole& a_console) : console(a_console) {}
+
+        // The ground is laid with the frame
+        void Clear(const SRect&) override {}
+
+        void Frame(const SFrameLook& look) override
+        {
+            drawing.emplace_back([this, look] {
+                console.DrawFrame(look);
+            });
+        }
+
+        void Inside(CWindow& window, const SRect& inside) override
+        {
+            window.Prepare(inside);
+            drawing.emplace_back([this, &window, content = window.Shown(), inside] {
+                window.hits.clear();
+                const SDL_FRect at = console.Px(inside);
+                console.Lay(content, {at.x, at.w, inside.corner.y, inside.size.y, 0, true}, &window.hits);
+            });
+        }
+
+        void ScrollBar(const SScrollLook& bar) override
+        {
+            drawing.emplace_back([this, bar] {
+                console.DrawScrollBar(bar);
+            });
+        }
+
+        void Popup(const SPopupLook& popup, const SContent& content) override
+        {
+            drawing.emplace_back([this, popup, content] {
+                console.DrawPopup(popup, content);
+            });
+        }
+
+        // Draws what was asked for, and forgets it
+        void Replay()
+        {
+            for (const auto& draw : drawing) {
+                draw();
+            }
+
+            drawing.clear();
+        }
+    };
+
+    std::optional<CPixelPainter> painter;
 
     // The cell under a point of the window
     Position CellAt(float window_x, float window_y) const
@@ -477,7 +1368,7 @@ private:
             break;
 
         case SDL_EVENT_WINDOW_EXPOSED:
-            Draw();
+            Present();
             break;
 
         case SDL_EVENT_KEY_DOWN: {
@@ -594,7 +1485,8 @@ public:
     /// which without them is drawn in the regular faces. `points` is the
     /// size of the font, scaled by the display's density of pixels.
     CSdlConsole(std::string_view title, Size columns_rows, std::span<const std::filesystem::path> font_files,
-                std::span<const std::filesystem::path> bold_font_files, float points)
+                std::span<const std::filesystem::path> bold_font_files, float points, SWindowArt window_art = {})
+        : art(std::move(window_art))
     {
         if (!SDL_Init(SDL_INIT_VIDEO)) {
             Fail("starting SDL");
@@ -637,6 +1529,46 @@ public:
             cell_width = advance;
             cell_height = std::max(1, TTF_GetFontHeight(fonts.front()));
 
+            // The windows' font, if one is given, as high as a row of the
+            // grid at most, the others behind it for what it lacks
+            const auto open_ui = [&](const std::filesystem::path& file) -> TTF_Font* {
+                TTF_Font* font = TTF_OpenFont(file.string().c_str(), art.points > 0 ? art.points * density : points * density);
+
+                if (font != nullptr && art.points <= 0) {
+                    const float fits = static_cast<float>(cell_height) * 0.95F / static_cast<float>(std::max(1, TTF_GetFontHeight(font)));
+                    TTF_SetFontSize(font, points * density * fits);
+                }
+
+                return font;
+            };
+
+            for (const std::filesystem::path& file : art.fonts) {
+                if (TTF_Font* font = open_ui(file)) {
+                    if (ui == nullptr) {
+                        ui = font;
+                    } else {
+                        TTF_AddFallbackFont(ui, font);
+                        ui_fallbacks.push_back(font);
+                    }
+                }
+            }
+
+            for (const std::filesystem::path& file : art.bold_fonts) {
+                if (ui_bold == nullptr) {
+                    ui_bold = open_ui(file);
+                }
+            }
+
+            if (ui_bold != nullptr) {
+                for (TTF_Font* fallback : ui_fallbacks) {
+                    TTF_AddFallbackFont(ui_bold, fallback);
+                }
+            }
+
+            if (ui != nullptr) {
+                painter.emplace(*this);
+            }
+
             SDL_SetWindowSize(window, static_cast<int>(static_cast<float>(columns_rows.x * static_cast<std::size_t>(cell_width)) / density),
                               static_cast<int>(static_cast<float>(columns_rows.y * static_cast<std::size_t>(cell_height)) / density));
             SDL_ShowWindow(window);
@@ -661,6 +1593,52 @@ public:
 private:
     void Close() noexcept
     {
+        for (SDL_Texture* texture : images | std::views::values) {
+            if (texture != nullptr) {
+                SDL_DestroyTexture(texture);
+            }
+        }
+
+        images.clear();
+
+        for (SDL_Texture* texture : runs | std::views::values) {
+            if (texture != nullptr) {
+                SDL_DestroyTexture(texture);
+            }
+        }
+
+        runs.clear();
+
+        if (canvas != nullptr) {
+            SDL_DestroyTexture(canvas);
+            canvas = nullptr;
+        }
+
+        for (TTF_Font* font : ui_fallbacks) {
+            if (ui != nullptr) {
+                TTF_RemoveFallbackFont(ui, font);
+            }
+
+            if (ui_bold != nullptr) {
+                TTF_RemoveFallbackFont(ui_bold, font);
+            }
+        }
+
+        for (TTF_Font* font : {ui, ui_bold}) {
+            if (font != nullptr) {
+                TTF_CloseFont(font);
+            }
+        }
+
+        for (TTF_Font* font : ui_fallbacks) {
+            TTF_CloseFont(font);
+        }
+
+        ui = nullptr;
+        ui_bold = nullptr;
+        ui_fallbacks.clear();
+        painter.reset();
+
         for (SDL_Texture* texture : glyphs | std::views::values) {
             if (texture != nullptr) {
                 SDL_DestroyTexture(texture);
@@ -697,7 +1675,6 @@ private:
 public:
     SKey ReadKey(int timeout_ms = -1) override
     {
-
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(timeout_ms, 0));
 
         for (;;) {
@@ -749,7 +1726,40 @@ public:
         const std::span<const SCell> cells = screen.getCells();
         shown.assign(cells.begin(), cells.end());
         shown_size = screen.getSize();
-        Draw();
+        last = screen;
+
+        // The frame drawn into the canvas, as large as the window
+        int width = 0;
+        int height = 0;
+        SDL_GetCurrentRenderOutputSize(renderer, &width, &height);
+
+        if (canvas != nullptr) {
+            const SDL_FPoint size = SizeOf(canvas);
+
+            if (static_cast<int>(size.x) != width || static_cast<int>(size.y) != height) {
+                SDL_DestroyTexture(canvas);
+                canvas = nullptr;
+            }
+        }
+
+        if (canvas == nullptr && width > 0 && height > 0) {
+            canvas = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, width, height);
+        }
+
+        SDL_SetRenderTarget(renderer, canvas);
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        DrawGrid();
+
+        if (painter) {
+            painter->Replay();
+        }
+
+        Present();
+    }
+
+    [[nodiscard]] CPainter* WindowPainter() override
+    {
+        return painter ? &*painter : nullptr;
     }
 
     // The whole screen is drawn every time
