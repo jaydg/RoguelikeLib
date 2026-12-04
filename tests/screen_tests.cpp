@@ -166,7 +166,7 @@ void TestScreen()
     Check(small.getCells().size() == 3, "getCells returns span of screen cells");
 
     // Packed SCell layout and equality
-    static_assert(sizeof(RL::SCell) == 8);
+    static_assert(sizeof(RL::SCell) == 12);
     static_assert(std::is_trivially_copyable_v<RL::SCell>);
     const RL::SCell cell_two_arg{U'a', 0xABCDEF};
     const RL::SCell cell_four_arg{U'a', 0xABCDEF, false, false};
@@ -181,6 +181,49 @@ void TestScreen()
     Check(RL::SCell{U'b', 0x123456} != RL::SCell{U'a', 0x123456} &&
           RL::SCell{U'a', 0x123457} != RL::SCell{U'a', 0x123456},
           "SCell equality distinguishes glyph and 24-bit RGB");
+
+    // The ground under cells: written in 24-bit colour, as long as it
+    // lasts, and taken back for cells without one; left out in 256 colours
+    {
+        RL::SCell lit{U'.', 0x808080};
+        lit.background = 0x301800;
+        Check(lit != RL::SCell{U'.', 0x808080}, "SCell equality distinguishes the background");
+
+        RL::CScreen ground(RL::Size(4, 1));
+        ground.Put(0, 0, U'a', 0x808080);
+        ground.Put(1, 0, U'b', 0x808080);
+        ground.Put(2, 0, U'c', 0x808080);
+        ground.setBackground(0, 0, 0x301800);
+        ground.setBackground(1, 0, 0x301800);
+        const std::string composed = ground.Compose(true);
+        const std::size_t laid = composed.find("48;2;48;24;0m");
+        Check(laid != std::string::npos && composed.find("48;2;48;24;0m", laid + 1) == std::string::npos,
+              "a background is written once for the cells it lies under");
+        Check(composed.find("\x1b[49mc") != std::string::npos, "and taken back where there is none");
+        Check(ground.Compose(false).find("48;") == std::string::npos, "in 256 colours there is none");
+
+        // A space with a ground at the end of a row is not trimmed away
+        RL::CScreen edge(RL::Size(3, 1));
+        edge.setBackground(2, 0, 0x102030);
+        Check(edge.Compose(true).find("48;2;16;32;48m ") != std::string::npos, "an empty cell shows its ground");
+
+        // An inverse cell keeps its colour as its background
+        RL::CScreen inverse(RL::Size(2, 1));
+        inverse.Put(0, 0, U'x', 0x808080, false, true);
+        inverse.setBackground(0, 0, 0x301800);
+        Check(inverse.Compose(true).find("48;2;") == std::string::npos, "an inverse cell has no other ground");
+
+        // Put draws a cell anew, without the ground that was there
+        ground.Put(0, 0, U'z', 0x808080);
+        Check(ground.At(0, 0).background == 0 && ground.At(1, 0).background == 0x301800, "a cell drawn over loses its ground");
+
+        // Only what changed is written again
+        RL::CScreen before = ground;
+        ground.setBackground(3, 0, 0x000040);
+        const std::string changed = ground.Compose(true, &before);
+        Check(changed.find("48;2;0;0;64m") != std::string::npos && changed.find("48;2;48;24;0m") == std::string::npos,
+              "a ground laid since is written, the rest kept");
+    }
 
     // Analytical 256-color mapping across cube primaries, dark cutoff, grayscale ramp, and white
     const auto check_256 = [](std::uint32_t rgb, std::string_view expected_seq, std::string_view desc) {

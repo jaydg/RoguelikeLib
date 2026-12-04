@@ -137,21 +137,28 @@ struct SCell {
     bool inverse : 1 = false;
     std::uint8_t reserved : 6 = 0;
 
-    // At run time all eight bytes at once. Clang cannot bit_cast a type
+    // The colour of the ground under it, e.g. the light lying there: none
+    // (0) where it has the terminal's own. A terminal shows it only where
+    // it draws in 24-bit colour; an inverse cell has its colour as its
+    // background instead.
+    std::uint32_t background : 24 = 0;
+    std::uint8_t spare : 8 = 0;
+
+    // At run time all twelve bytes at once. Clang cannot bit_cast a type
     // with bit-fields in a constant expression, so there the fields are
     // compared one by one, which comes to the same.
     constexpr bool operator==(const SCell& other) const noexcept
     {
         if (std::is_constant_evaluated()) {
             return glyph == other.glyph && rgb == other.rgb && bold == other.bold && inverse == other.inverse &&
-                   reserved == other.reserved;
+                   reserved == other.reserved && background == other.background && spare == other.spare;
         }
 
-        return std::bit_cast<std::uint64_t>(*this) == std::bit_cast<std::uint64_t>(other);
+        return std::bit_cast<std::array<std::uint32_t, 3>>(*this) == std::bit_cast<std::array<std::uint32_t, 3>>(other);
     }
 };
 
-static_assert(sizeof(SCell) == 8);
+static_assert(sizeof(SCell) == 12);
 static_assert(std::is_trivially_copyable_v<SCell>);
 static_assert(SCell{} == SCell{});
 static_assert(SCell{U'a', 0x123456, true, false} != SCell{U'a', 0x123456, false, false});
@@ -492,6 +499,27 @@ public:
         cells[index] = SCell{glyph < U' ' || glyph == U'\x7F' ? U' ' : glyph, rgb, bold, inverse};
     }
 
+    // Draws a cell as it is, the ground under it too, by flat cell index
+    // without bounds checking; a control code as a blank
+    void PutCellUnchecked(std::size_t index, SCell cell) noexcept
+    {
+        if (cell.glyph < U' ' || cell.glyph == U'\x7F') {
+            cell.glyph = U' ';
+        }
+
+        cells[index] = cell;
+    }
+
+    // Lays a colour on the ground under a cell, which shows where the
+    // terminal draws in 24-bit colour; none (0) takes it away. Off the
+    // screen or outside the clip rectangle nothing changes.
+    void setBackground(std::size_t x, std::size_t y, std::uint32_t rgb)
+    {
+        if (x < size.x && y < size.y && (!clip || clip->Contains(x, y))) {
+            cells[y * size.x + x].background = rgb & 0xFFFFFF;
+        }
+    }
+
     // Draws a glyph directly without bounds or clip checking.
     // Caller must ensure x < size.x and y < size.y, and respect any clipping.
     void PutUnchecked(std::size_t x, std::size_t y, char32_t glyph, std::uint32_t rgb, bool bold = false, bool inverse = false) noexcept
@@ -555,7 +583,7 @@ public:
     // top left corner. Colours go out as 24-bit values or as the nearest
     // of 256, and only when they change, which keeps a frame small enough
     // to be written at once; bold and inverse likewise, as escape sequences
-    // of their own. When a previous displayed screen is supplied, only
+    // of their own, and the cells' backgrounds, in 24-bit colour only. When a previous displayed screen is supplied, only
     // changed cells are emitted; a size change forces a complete redraw.
     void Compose(std::string& out, bool true_color, const CScreen* previous = nullptr) const
     {
@@ -606,6 +634,14 @@ private:
         std::optional<std::uint32_t> current;
         bool bold = false;
         bool inverse = false;
+
+        // The background written last, none (0) for the terminal's own; a
+        // cell's own, where there is one to write: in 24-bit colour, and
+        // not for an inverse cell, whose colour is its background
+        std::uint32_t ground = 0;
+        const auto ground_of = [true_color](const SCell & cell) -> std::uint32_t {
+            return true_color && !cell.inverse ? cell.background : 0;
+        };
         constexpr std::size_t npos = std::numeric_limits<std::size_t>::max();
         std::size_t cursor_x = npos;
         std::size_t cursor_y = npos;
@@ -625,6 +661,7 @@ private:
                         const SCell& gap = cells[y * size.x + gx];
 
                         if (gap.glyph < U' ' || gap.glyph >= 0x7F || gap.bold != bold || gap.inverse != inverse ||
+                                ground_of(gap) != ground ||
                                 ((gap.glyph != U' ' || gap.inverse) && (!current || resolve_colour(gap.rgb) != *current))) {
                             coalesced = false;
                             break;
@@ -653,9 +690,11 @@ private:
             const bool has_colour = (cell.glyph != U' ' || cell.inverse);
             const std::uint32_t resolved = has_colour ? resolve_colour(cell.rgb) : 0;
             const bool need_colour = has_colour && (!current || resolved != *current);
+            const std::uint32_t cell_ground = ground_of(cell);
+            const bool ground_changed = cell_ground != ground;
 
-            if (bold_changed || inverse_changed || need_colour) {
-                char buf[40];
+            if (bold_changed || inverse_changed || need_colour || ground_changed) {
+                char buf[64];
                 char* p = buf;
                 *p++ = '\x1b';
                 *p++ = '[';
@@ -713,6 +752,31 @@ private:
                     }
 
                     current = resolved;
+                    sep = true;
+                }
+
+                if (ground_changed) {
+                    if (sep) {
+                        *p++ = ';';
+                    }
+
+                    *p++ = '4';
+
+                    if (cell_ground == 0) {
+                        *p++ = '9';
+                    } else {
+                        *p++ = '8';
+                        *p++ = ';';
+                        *p++ = '2';
+                        *p++ = ';';
+                        p = AppendByte(p, (cell_ground >> 16) & 0xFF);
+                        *p++ = ';';
+                        p = AppendByte(p, (cell_ground >> 8) & 0xFF);
+                        *p++ = ';';
+                        p = AppendByte(p, cell_ground & 0xFF);
+                    }
+
+                    ground = cell_ground;
                 }
 
                 *p++ = 'm';
@@ -730,7 +794,7 @@ private:
         while (trim_end > 0) {
                 const SCell& tail = cells[row_start + trim_end - 1];
 
-                if (tail.glyph != U' ' || tail.inverse) {
+                if (tail.glyph != U' ' || tail.inverse || ground_of(tail) != 0) {
                     break;
                 }
 
@@ -768,6 +832,12 @@ private:
                     if (inverse) {
                         out += "\x1b[27m";
                         inverse = false;
+                    }
+
+                    // (erased cells take the background written last)
+                    if (ground != 0) {
+                        out += "\x1b[49m";
+                        ground = 0;
                     }
 
                     // ECH is bounded by this screen's width, unlike EL,

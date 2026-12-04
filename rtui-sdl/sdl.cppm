@@ -208,6 +208,14 @@ private:
     SDL_Texture* canvas = nullptr;
     bool unshown = false;
 
+    // The grounds of the cells, a pixel a cell, drawn stretched and
+    // smoothed under the glyphs, so that light lying on the ground fades
+    // from cell to cell; none while no cell has a ground
+    SDL_Texture* grounds = nullptr;
+    Size grounds_size = Size(0, 0);
+    bool grounded = false;
+    std::vector<std::uint32_t> ground_pixels;
+
     // The windows' font, and the art of their frames and pieces, by file
     SWindowArt art;
     TTF_Font* ui = nullptr;
@@ -433,7 +441,8 @@ private:
     }
 
     // The grid of cells, onto what is drawn on now
-    // A cell of the grid, in a colour of its own
+    // A cell of the grid, in a colour of its own (its ground is drawn with
+    // the others, see DrawGrounds())
     void DrawCell(std::size_t x, std::size_t y, const SCell& cell, std::uint32_t colour)
     {
         const SDL_FRect rect{static_cast<float>(x * static_cast<std::size_t>(cell_width)),
@@ -467,10 +476,66 @@ private:
         SDL_RenderTexture(renderer, texture, nullptr, &target);
     }
 
+    // The cells' grounds into their texture, if any cell has one
+    void TakeGrounds()
+    {
+        ground_pixels.assign(shown.size(), 0);
+        grounded = false;
+
+        for (std::size_t index = 0; index < shown.size(); ++index) {
+            if (shown[index].background != 0 && !shown[index].inverse) {
+                ground_pixels[index] = shown[index].background;
+                grounded = true;
+            }
+        }
+
+        if (!grounded || shown_size.x == 0 || shown_size.y == 0) {
+            return;
+        }
+
+        if (grounds != nullptr && grounds_size != shown_size) {
+            SDL_DestroyTexture(grounds);
+            grounds = nullptr;
+        }
+
+        if (grounds == nullptr) {
+            grounds = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                        static_cast<int>(shown_size.x), static_cast<int>(shown_size.y));
+            grounds_size = shown_size;
+
+            if (grounds == nullptr) {
+                grounded = false;
+                return;
+            }
+
+            SDL_SetTextureScaleMode(grounds, SDL_SCALEMODE_LINEAR);
+            SDL_SetTextureBlendMode(grounds, SDL_BLENDMODE_ADD);
+        }
+
+        SDL_UpdateTexture(grounds, nullptr, ground_pixels.data(), static_cast<int>(shown_size.x * sizeof(std::uint32_t)));
+    }
+
+    // The grounds of cells, smoothed from cell to cell, as bright as given
+    void DrawGrounds(const SRect& cells, float brightness)
+    {
+        if (!grounded || grounds == nullptr) {
+            return;
+        }
+
+        const SDL_FRect from{static_cast<float>(cells.corner.x), static_cast<float>(cells.corner.y),
+                             static_cast<float>(cells.size.x), static_cast<float>(cells.size.y)};
+        const SDL_FRect to = Px(cells);
+        const auto mod = static_cast<Uint8>(std::clamp(brightness, 0.0F, 1.0F) * 255);
+        SDL_SetTextureColorMod(grounds, mod, mod, mod);
+        SDL_RenderTexture(renderer, grounds, &from, &to);
+    }
+
     void DrawGrid()
     {
         SetDrawColour(renderer, background);
         SDL_RenderClear(renderer);
+        TakeGrounds();
+        DrawGrounds({Position(0, 0), shown_size}, 1.0F);
 
         for (std::size_t y = 0; y < shown_size.y; ++y) {
             for (std::size_t x = 0; x < shown_size.x; ++x) {
@@ -502,6 +567,7 @@ private:
     {
         const SDL_FRect rect = Px(cells);
         Fill(rect, background, 255);
+        DrawGrounds(cells.Intersection({Position(0, 0), shown_size}), art.ground);
 
         for (std::size_t y = cells.corner.y; y < cells.Bottom() && y < shown_size.y; ++y) {
             for (std::size_t x = cells.corner.x; x < cells.Right() && x < shown_size.x; ++x) {
@@ -1665,6 +1731,11 @@ private:
         if (canvas != nullptr) {
             SDL_DestroyTexture(canvas);
             canvas = nullptr;
+        }
+
+        if (grounds != nullptr) {
+            SDL_DestroyTexture(grounds);
+            grounds = nullptr;
         }
 
         for (TTF_Font* font : ui_fallbacks) {

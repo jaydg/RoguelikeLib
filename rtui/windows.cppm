@@ -484,6 +484,11 @@ public:
                 } else {
                     screen.Put(x, y, U' ', default_text_colour);
                 }
+
+                // (and the ground under it, as dim)
+                if (style.faint > 0 && on && !under.inverse && under.background != 0) {
+                    screen.setBackground(x, y, Dim(under.background, style.faint));
+                }
             }
         }
     }

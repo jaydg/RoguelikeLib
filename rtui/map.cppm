@@ -142,11 +142,10 @@ void DrawMap(CScreen& screen, Size map, const SRect& area, Position origin, Cell
 
         for (std::size_t x = 0; x < visible.size.x; ++x) {
             if constexpr (std::same_as<std::remove_cvref_t<std::invoke_result_t<CellFunc, Position>>, SCell>) {
-                const SCell shown = cell(Position(effective_origin.x + x, map_y));
-                screen.PutUnchecked(screen_row + x, shown.glyph, shown.rgb, shown.bold, shown.inverse);
+                screen.PutCellUnchecked(screen_row + x, cell(Position(effective_origin.x + x, map_y)));
             } else {
                 if (const auto shown = cell(Position(effective_origin.x + x, map_y))) {
-                    screen.PutUnchecked(screen_row + x, shown->glyph, shown->rgb, shown->bold, shown->inverse);
+                    screen.PutCellUnchecked(screen_row + x, *shown);
                 }
             }
         }
