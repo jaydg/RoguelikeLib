@@ -36,6 +36,8 @@ void TestRectangles();
 void TestWindowManager();
 void TestDoubleClick();
 void TestNarrowTabs();
+void TestFaintGround();
+void TestHitPixels();
 void TestListMarkup();
 void TestListDisabled();
 void TestListFollowed();
@@ -93,6 +95,8 @@ int main(int argc, char* argv[])
         {"WindowManager", TestWindowManager},
         {"DoubleClick", TestDoubleClick},
         {"NarrowTabs", TestNarrowTabs},
+        {"FaintGround", TestFaintGround},
+        {"HitPixels", TestHitPixels},
         {"ListMarkup", TestListMarkup},
         {"ListDisabled", TestListDisabled},
         {"ListFollowed", TestListFollowed},

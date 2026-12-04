@@ -152,3 +152,23 @@ void TestContent()
     Check(RL::LayOutCells(screen, {}, 10).empty() && RL::LayOutCells(screen, {RL::STable{}}, 10).empty(),
           "no content is no lines");
 }
+
+void TestHitPixels()
+{
+    // Two words drawn in pixels side by side, in cells 10 wide and 20 high:
+    // their cells overlap in the one where the first ends
+    const RL::SHit first{{RL::Position(0, 0), RL::Size(3, 1)}, "first", std::nullopt, RL::SHit::SPixels{0, 0, 25, 20}};
+    const RL::SHit second{{RL::Position(2, 0), RL::Size(3, 1)}, "second", std::nullopt, RL::SHit::SPixels{25, 0, 25, 20}};
+    const RL::Position shared(2, 0);
+
+    Check(first.IsAt(shared, std::nullopt) && second.IsAt(shared, std::nullopt),
+          "without the point, both words are in the cell they share");
+    Check(first.IsAt(shared, RL::SPoint{22, 5}) && !second.IsAt(shared, RL::SPoint{22, 5}),
+          "at a point, only the word drawn there is");
+    Check(second.IsAt(shared, RL::SPoint{27, 5}) && !first.IsAt(shared, RL::SPoint{27, 5}),
+          "and past its end, the next");
+
+    const RL::SHit cells{{RL::Position(4, 1), RL::Size(2, 1)}, "cells", std::nullopt, std::nullopt};
+    Check(cells.IsAt(RL::Position(5, 1), RL::SPoint{0, 0}) && !cells.IsAt(RL::Position(6, 1), RL::SPoint{55, 25}),
+          "drawn in cells, a hit is found by its cells");
+}

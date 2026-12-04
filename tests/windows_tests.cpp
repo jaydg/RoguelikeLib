@@ -377,3 +377,32 @@ void TestNarrowTabs()
           "too narrow for a letter each, the last are left out");
 }
 
+
+void TestFaintGround()
+{
+    // A window with nothing to show, over a map of trees
+    RL::CWindow empty("Empty", Rect(2, 1, 8, 5), RL::Size(4, 3));
+    RL::CWindowManager manager;
+    manager.Open(empty);
+    static_cast<void>(manager.Layout(Rect(0, 0, 20, 8)));
+
+    const auto drawn = [&](int faint) {
+        RL::CScreen screen(RL::Size(20, 8));
+
+        for (std::size_t y = 0; y < 8; ++y) {
+            for (std::size_t x = 0; x < 20; ++x) {
+                screen.Put(x, y, U'T', 0xC0C0C0);
+            }
+        }
+
+        RL::SWindowStyle style;
+        style.faint = faint;
+        manager.setStyle(style);
+        manager.Draw(screen);
+        return screen.At(4, 3);
+    };
+
+    Check(drawn(0).glyph == U' ', "by default, nothing shows through a window");
+    const RL::SCell faint = drawn(16);
+    Check(faint.glyph == U'T' && faint.rgb == RL::Dim(0xC0C0C0, 16), "made faint, the map shows through, dimmed");
+}

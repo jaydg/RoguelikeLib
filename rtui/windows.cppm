@@ -101,6 +101,11 @@ struct SWindowStyle {
 
     // The frame of what pops up over the rest, such as a tooltip
     std::uint32_t popup_frame = 0x707070;
+
+    // How bright what is under a window shows through where it has
+    // nothing to show itself, per cent: none by default, a sixth (16) to
+    // see the map behind it faintly
+    int faint = 0;
 };
 
 // Where a window is, and how it is shown, e.g. to keep it for next time
@@ -203,6 +208,10 @@ public:
     }
 
     std::vector<SHit> hits;
+
+    // Where the mouse was when it last pressed on the window, in pixels,
+    // where the console knows (see SHit::IsAt())
+    std::optional<SPoint> pointer;
 
     // What a painter that does not draw in cells draws inside the window:
     // its content, by default; a window that scrolls it, the content in a
@@ -467,7 +476,14 @@ public:
     {
         for (std::size_t y = interior.corner.y; y < interior.Bottom(); ++y) {
             for (std::size_t x = interior.corner.x; x < interior.Right(); ++x) {
-                screen.Put(x, y, U' ', default_text_colour);
+                const bool on = x < screen.getSize().x && y < screen.getSize().y;
+                const SCell under = on ? screen.At(x, y) : SCell{};
+
+                if (style.faint > 0 && on && !under.inverse && under.glyph != U' ') {
+                    screen.Put(x, y, under.glyph, Dim(under.rgb, style.faint));
+                } else {
+                    screen.Put(x, y, U' ', default_text_colour);
+                }
             }
         }
     }
@@ -1131,7 +1147,8 @@ private:
 
         if (mouse.button != EMouseButton::Left) {
             if (const SRect inside = ContentRect(window); inside.Contains(pos)) {
-                window.Click(Position(pos.x - inside.corner.x, pos.y - inside.corner.y), mouse.button);
+                window.pointer = mouse.pixel;
+            window.Click(Position(pos.x - inside.corner.x, pos.y - inside.corner.y), mouse.button);
             }
 
             return;
@@ -1184,6 +1201,7 @@ private:
         }
 
         if (const SRect inside = ContentRect(window); inside.Contains(pos)) {
+            window.pointer = mouse.pixel;
             window.Click(Position(pos.x - inside.corner.x, pos.y - inside.corner.y), mouse.button);
         }
     }

@@ -45,6 +45,14 @@ enum class EMouseAction {
     ScrollDown
 };
 
+// A point in pixels, from the top left corner of what is drawn in them
+struct SPoint {
+    float x = 0;
+    float y = 0;
+
+    bool operator==(const SPoint&) const = default;
+};
+
 struct SMouse {
     EMouseAction action = EMouseAction::Press;
     EMouseButton button = EMouseButton::None;
@@ -55,6 +63,10 @@ struct SMouse {
     bool shift = false;
     bool alt = false;
     bool ctrl = false;
+
+    // The point, where a console drawing in pixels knows it; a terminal
+    // knows only the cell
+    std::optional<SPoint> pixel;
 
     bool operator==(const SMouse&) const = default;
 };

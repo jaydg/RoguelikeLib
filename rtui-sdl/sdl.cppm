@@ -156,7 +156,8 @@ struct SPieceArt {
 /// that has a glyph drawing it, and in bold; its size in points (0, as high
 /// as a row of the grid); the frames, by the styles windows name, the
 /// first for those that name none of them; the pieces of every window; and
-/// how much of the map under a window is hidden by its ground.
+/// how the map shows under a window, as its ground: how bright, of its
+/// own brightness, and how much of its colour is muted to grey.
 struct SWindowArt {
     std::vector<std::filesystem::path> fonts;
     std::vector<std::filesystem::path> bold_fonts;
@@ -173,7 +174,8 @@ struct SWindowArt {
     SPieceArt divider;
     SPieceArt tooltip;
     float pieces_scale = 0.5F;
-    float ground = 0.8F;
+    float ground = 0.25F;
+    float muted = 0.6F;
 };
 
 /// A console in a window of its own. There can only be one at a time.
@@ -431,6 +433,40 @@ private:
     }
 
     // The grid of cells, onto what is drawn on now
+    // A cell of the grid, in a colour of its own
+    void DrawCell(std::size_t x, std::size_t y, const SCell& cell, std::uint32_t colour)
+    {
+        const SDL_FRect rect{static_cast<float>(x * static_cast<std::size_t>(cell_width)),
+                             static_cast<float>(y * static_cast<std::size_t>(cell_height)),
+                             static_cast<float>(cell_width), static_cast<float>(cell_height)};
+
+        if (cell.inverse) {
+            SetDrawColour(renderer, colour);
+            SDL_RenderFillRect(renderer, &rect);
+            colour = background;
+        }
+
+        if (cell.glyph == U' ' || DrawBlock(cell.glyph, rect, colour)) {
+            return;
+        }
+
+        SDL_Texture* texture = Glyph(cell.glyph, cell.bold);
+
+        if (texture == nullptr) {
+            return;
+        }
+
+        float width = 0;
+        float height = 0;
+        SDL_GetTextureSize(texture, &width, &height);
+        const float scale = std::min({1.0F, rect.w / width, rect.h / height});
+        const SDL_FRect target{rect.x + (rect.w - width * scale) / 2, rect.y + (rect.h - height * scale) / 2,
+                               width * scale, height * scale};
+        SDL_SetTextureColorMod(texture, static_cast<Uint8>(colour >> 16), static_cast<Uint8>(colour >> 8),
+                               static_cast<Uint8>(colour));
+        SDL_RenderTexture(renderer, texture, nullptr, &target);
+    }
+
     void DrawGrid()
     {
         SetDrawColour(renderer, background);
@@ -439,36 +475,38 @@ private:
         for (std::size_t y = 0; y < shown_size.y; ++y) {
             for (std::size_t x = 0; x < shown_size.x; ++x) {
                 const SCell& cell = shown[y * shown_size.x + x];
-                const SDL_FRect rect{static_cast<float>(x * static_cast<std::size_t>(cell_width)),
-                                     static_cast<float>(y * static_cast<std::size_t>(cell_height)),
-                                     static_cast<float>(cell_width), static_cast<float>(cell_height)};
-                std::uint32_t colour = cell.rgb;
+                DrawCell(x, y, cell, cell.rgb);
+            }
+        }
+    }
 
-                if (cell.inverse) {
-                    SetDrawColour(renderer, colour);
-                    SDL_RenderFillRect(renderer, &rect);
-                    colour = background;
-                }
+    // A colour as it shows under a window: its hue muted towards its grey,
+    // as much as the windows' art says, and as bright as it says
+    [[nodiscard]] std::uint32_t Beneath(std::uint32_t rgb) const
+    {
+        const float r = static_cast<float>((rgb >> 16) & 0xFF);
+        const float g = static_cast<float>((rgb >> 8) & 0xFF);
+        const float b = static_cast<float>(rgb & 0xFF);
+        const float grey = 0.299F * r + 0.587F * g + 0.114F * b;
+        const float muted = std::clamp(art.muted, 0.0F, 1.0F);
+        const float bright = std::clamp(art.ground, 0.0F, 1.0F);
+        const auto channel = [&](float value) {
+            return static_cast<std::uint32_t>(std::clamp((value + (grey - value) * muted) * bright, 0.0F, 255.0F));
+        };
+        return (channel(r) << 16) | (channel(g) << 8) | channel(b);
+    }
 
-                if (cell.glyph == U' ' || DrawBlock(cell.glyph, rect, colour)) {
-                    continue;
-                }
+    // A window's ground, over cells of the grid: what is under it there,
+    // dimmed and muted, the windows under it hidden
+    void DrawGround(const SRect& cells)
+    {
+        const SDL_FRect rect = Px(cells);
+        Fill(rect, background, 255);
 
-                SDL_Texture* texture = Glyph(cell.glyph, cell.bold);
-
-                if (texture == nullptr) {
-                    continue;
-                }
-
-                float width = 0;
-                float height = 0;
-                SDL_GetTextureSize(texture, &width, &height);
-                const float scale = std::min({1.0F, rect.w / width, rect.h / height});
-                const SDL_FRect target{rect.x + (rect.w - width * scale) / 2, rect.y + (rect.h - height * scale) / 2,
-                                       width * scale, height * scale};
-                SDL_SetTextureColorMod(texture, static_cast<Uint8>(colour >> 16), static_cast<Uint8>(colour >> 8),
-                                       static_cast<Uint8>(colour));
-                SDL_RenderTexture(renderer, texture, nullptr, &target);
+        for (std::size_t y = cells.corner.y; y < cells.Bottom() && y < shown_size.y; ++y) {
+            for (std::size_t x = cells.corner.x; x < cells.Right() && x < shown_size.x; ++x) {
+                const SCell& cell = shown[y * shown_size.x + x];
+                DrawCell(x, y, cell, Beneath(cell.rgb));
             }
         }
     }
@@ -618,7 +656,7 @@ private:
     // Text with markup on a row, from a pixel on, cut off at a width
     void Text(float x, float row_y, std::string_view markup, float width, bool bold = false, Uint8 alpha = 255)
     {
-        const SDL_Rect clip{static_cast<int>(x), static_cast<int>(row_y), static_cast<int>(std::max(0.0F, width)), cell_height};
+        const SDL_Rect clip{static_cast<int>(x), static_cast<int>(row_y), static_cast<int>(std::max(0.0F, width)) + 1, cell_height + 1};
         SDL_SetRenderClipRect(renderer, &clip);
 
         last.ForEachRun(markup, last.getTextColour(), [&](std::string_view text, std::uint32_t colour) {
@@ -630,6 +668,14 @@ private:
 
             const SDL_FPoint size = SizeOf(texture);
             const SDL_FRect at{x, row_y + (static_cast<float>(cell_height) - size.y) / 2, size.x, size.y};
+
+            // A faint dark edge first, below and to the right, which keeps
+            // it apart from what shows through under it
+            const SDL_FRect edge{at.x + 1, at.y + 1, at.w, at.h};
+            SDL_SetTextureColorMod(texture, 0, 0, 0);
+            SDL_SetTextureAlphaMod(texture, static_cast<Uint8>(alpha * 3 / 5));
+            SDL_RenderTexture(renderer, texture, nullptr, &edge);
+
             SDL_SetTextureColorMod(texture, static_cast<Uint8>(colour >> 16), static_cast<Uint8>(colour >> 8), static_cast<Uint8>(colour));
             SDL_SetTextureAlphaMod(texture, alpha);
             SDL_RenderTexture(renderer, texture, nullptr, &at);
@@ -703,7 +749,7 @@ private:
     void Hit(std::vector<SHit>* hits, const SDL_FRect& rect, const std::optional<std::string>& link, std::optional<std::size_t> anchor)
     {
         if (hits != nullptr && (link || anchor)) {
-            hits->push_back({Cells(rect), link, anchor});
+            hits->push_back({Cells(rect), link, anchor, SHit::SPixels{rect.x, rect.y, rect.w, rect.h}});
         }
     }
 
@@ -1154,7 +1200,7 @@ private:
         const SFrameArt* frame = FrameArt(look.style);
 
         // The ground: the map under it dimmed, as it shows through
-        Fill(rect, 0x000000, static_cast<Uint8>(std::clamp(art.ground, 0.0F, 1.0F) * 255));
+        DrawGround(look.frame);
 
         if (frame != nullptr) {
             FrameOf(*frame, rect, look.focused);
@@ -1295,18 +1341,24 @@ private:
     // The cell under a point of the window
     Position CellAt(float window_x, float window_y) const
     {
-        float x = 0;
-        float y = 0;
-        SDL_RenderCoordinatesFromWindow(renderer, window_x, window_y, &x, &y);
-        return Position(static_cast<std::size_t>(std::max(0.0F, x) / static_cast<float>(cell_width)),
-                        static_cast<std::size_t>(std::max(0.0F, y) / static_cast<float>(cell_height)));
+        const SPoint point = PointAt(window_x, window_y);
+        return Position(static_cast<std::size_t>(std::max(0.0F, point.x) / static_cast<float>(cell_width)),
+                        static_cast<std::size_t>(std::max(0.0F, point.y) / static_cast<float>(cell_height)));
     }
 
-    static SMouse Mouse(EMouseAction action, EMouseButton button, Position cell)
+    // The point of what is drawn under a point of the window
+    SPoint PointAt(float window_x, float window_y) const
+    {
+        SPoint point;
+        SDL_RenderCoordinatesFromWindow(renderer, window_x, window_y, &point.x, &point.y);
+        return point;
+    }
+
+    SMouse Mouse(EMouseAction action, EMouseButton button, float window_x, float window_y) const
     {
         const SDL_Keymod mods = SDL_GetModState();
-        return SMouse{action, button, cell, (mods & SDL_KMOD_SHIFT) != 0, (mods & SDL_KMOD_ALT) != 0,
-                      (mods & SDL_KMOD_CTRL) != 0};
+        return SMouse{action, button, CellAt(window_x, window_y), (mods & SDL_KMOD_SHIFT) != 0, (mods & SDL_KMOD_ALT) != 0,
+                      (mods & SDL_KMOD_CTRL) != 0, PointAt(window_x, window_y)};
     }
 
     static EMouseButton Button(Uint8 button)
@@ -1440,7 +1492,7 @@ private:
                 mouse_cell = cell;
                 pending.push_back({.type = EKey::Mouse,
                                    .mouse = Mouse(event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? EMouseAction::Press : EMouseAction::Release,
-                                                  button, cell)});
+                                                  button, event.button.x, event.button.y)});
             }
 
             break;
@@ -1457,7 +1509,8 @@ private:
             mouse_cell = cell;
             const EMouseButton held = HeldButton(event.motion.state);
             pending.push_back({.type = EKey::Mouse,
-                               .mouse = Mouse(held == EMouseButton::None ? EMouseAction::Move : EMouseAction::Drag, held, cell)});
+                               .mouse = Mouse(held == EMouseButton::None ? EMouseAction::Move : EMouseAction::Drag, held,
+                                              event.motion.x, event.motion.y)});
             break;
         }
 
@@ -1469,7 +1522,7 @@ private:
             const bool up = (event.wheel.y > 0) != (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED);
             pending.push_back({.type = EKey::Mouse,
                                .mouse = Mouse(up ? EMouseAction::ScrollUp : EMouseAction::ScrollDown, EMouseButton::None,
-                                              CellAt(event.wheel.mouse_x, event.wheel.mouse_y))});
+                                              event.wheel.mouse_x, event.wheel.mouse_y)});
             break;
         }
 

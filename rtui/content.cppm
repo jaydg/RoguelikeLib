@@ -18,6 +18,7 @@ module;
 export module rtui.content;
 
 export import rtui.listing;
+export import rtui.mouse;
 export import rtui.screen;
 import std;
 
@@ -217,6 +218,29 @@ struct SHit {
     SRect area;
     std::optional<std::string> link;
     std::optional<std::size_t> anchor;
+
+    // Where it is in pixels, where it was drawn in them: its cells are
+    // then only as near as cells come to it, overlapping its neighbours'
+    struct SPixels {
+        float x = 0;
+        float y = 0;
+        float w = 0;
+        float h = 0;
+    };
+
+    std::optional<SPixels> pixels;
+
+    // Whether it is where the mouse is, in a cell and, if it is known, at
+    // a point: by its pixels where both have them, or else by its cells
+    [[nodiscard]] bool IsAt(Position cell, const std::optional<SPoint>& point) const
+    {
+        if (pixels && point) {
+            return point->x >= pixels->x && point->x < pixels->x + pixels->w &&
+                   point->y >= pixels->y && point->y < pixels->y + pixels->h;
+        }
+
+        return area.Contains(cell);
+    }
 };
 
 /// The words of a flow in rows no wider than given, by their places in it.
@@ -465,7 +489,7 @@ void PaintCells(CScreen& screen, const SRect& area, const SContent& content, std
                     }
 
                     if (hits != nullptr && (word.link || word.anchor)) {
-                        hits->push_back({{Position(area.corner.x + x, area.corner.y + y), Size(length, 1)}, word.link, word.anchor});
+                        hits->push_back({{Position(area.corner.x + x, area.corner.y + y), Size(length, 1)}, word.link, word.anchor, std::nullopt});
                     }
 
                     x += length;
@@ -487,7 +511,7 @@ void PaintCells(CScreen& screen, const SRect& area, const SContent& content, std
                          area.size.x - x);
 
             if (hits != nullptr && line->link) {
-                hits->push_back({{Position(area.corner.x, area.corner.y + y), Size(area.size.x, 1)}, line->link, std::nullopt});
+                hits->push_back({{Position(area.corner.x, area.corner.y + y), Size(area.size.x, 1)}, line->link, std::nullopt, std::nullopt});
             }
 
             ++y;
@@ -612,7 +636,7 @@ void PaintCells(CScreen& screen, const SRect& area, const SContent& content, std
                 for (const SHit& hit : all) {
                     if (hit.area.corner.y >= first && hit.area.corner.y < first + rest.size.y) {
                         hits->push_back({{Position(rest.corner.x + hit.area.corner.x, rest.corner.y + hit.area.corner.y - first), hit.area.size},
-                                         hit.link, hit.anchor});
+                                         hit.link, hit.anchor, std::nullopt});
                     }
                 }
             }
