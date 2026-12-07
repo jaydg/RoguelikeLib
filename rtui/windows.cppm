@@ -376,6 +376,9 @@ struct SScrollLook {
     std::size_t start = 0;
     std::size_t thumb = 0;
     bool focused = false;
+    bool buttons = false;
+    bool can_back = false;
+    bool can_forward = false;
 };
 
 // Something shown over the rest a while, such as what is known of
@@ -543,9 +546,12 @@ public:
 
         for (std::size_t index = 0; index < length; ++index) {
             const bool selected = index >= bar.start && index - bar.start < bar.thumb;
+            const char32_t glyph = bar.buttons && index == 0 ? (bar.vertical ? U'▲' : U'◄') :
+                                   bar.buttons && index == length - 1 ? (bar.vertical ? U'▼' : U'►') :
+                                   selected ? U' ' : bar.vertical ? U'│' : U'─';
             screen.Put(bar.vertical ? bar.track.corner.x : bar.track.corner.x + index,
                        bar.vertical ? bar.track.corner.y + index : bar.track.corner.y,
-                       selected ? U' ' : bar.vertical ? U'│' : U'─', colour, false, selected);
+                       glyph, colour, false, selected);
         }
     }
 
@@ -678,7 +684,9 @@ private:
             return false;
         }
 
-        const auto axis = ScrollAxis(vertical ? inside.size.y : inside.size.x,
+        const std::size_t length = vertical ? inside.size.y : inside.size.x;
+        const bool buttons = length >= 3;
+        const auto axis = ScrollAxis(length - (buttons ? 2 : 0),
                                      vertical ? info->content.y : info->content.x,
                                      vertical ? info->viewport.y : info->viewport.x,
                                      vertical ? info->offset.y : info->offset.x);
@@ -689,7 +697,21 @@ private:
 
         Raise(window);
         title_click.reset();
-        const std::size_t at = vertical ? mouse.position.y - inside.corner.y : mouse.position.x - inside.corner.x;
+        const std::size_t position = vertical ? mouse.position.y - inside.corner.y : mouse.position.x - inside.corner.x;
+
+        if (buttons && (position == 0 || position == length - 1)) {
+            Position offset = info->offset;
+            std::size_t& value = vertical ? offset.y : offset.x;
+            value = std::min(value, axis.maximum);
+            if (position == 0) {
+                value -= std::min(value, std::size_t{1});
+            } else {
+                value += std::min(axis.maximum - value, std::size_t{1});
+            }
+            window.setScrollOffset(offset);
+            return true;
+        }
+        const std::size_t at = position - (buttons ? 1 : 0);
 
         if (at >= axis.start && at - axis.start < axis.thumb) {
             scroll_drag = SScrollDrag{&window, vertical, at - axis.start};
@@ -717,7 +739,9 @@ private:
             return;
         }
 
-        const auto axis = ScrollAxis(vertical ? inside.size.y : inside.size.x,
+        const std::size_t length = vertical ? inside.size.y : inside.size.x;
+        const bool buttons = length >= 3;
+        const auto axis = ScrollAxis(length - (buttons ? 2 : 0),
                                      vertical ? info->content.y : info->content.x,
                                      vertical ? info->viewport.y : info->viewport.x,
                                      vertical ? info->offset.y : info->offset.x);
@@ -727,7 +751,7 @@ private:
         }
 
         const std::size_t coordinate = vertical ? pos.y : pos.x;
-        const std::size_t corner = vertical ? inside.corner.y : inside.corner.x;
+        const std::size_t corner = (vertical ? inside.corner.y : inside.corner.x) + (buttons ? 1 : 0);
         const std::size_t relative = coordinate > corner ? coordinate - corner : 0;
         const std::size_t start = std::min(relative - std::min(relative, scroll_drag->grab), axis.length - axis.thumb);
         Position offset = info->offset;
@@ -1366,12 +1390,14 @@ private:
                 return;
             }
 
-            const auto geometry = ScrollAxis(length, content, viewport, offset);
+            const bool buttons = length >= 3;
+            const auto geometry = ScrollAxis(length - (buttons ? 2 : 0), content, viewport, offset);
             bars.push_back({
                 .vertical = vertical,
                 .track = vertical ? SRect{Position(window.frame.Right() - 1, inside.corner.y), Size(1, length)} :
                 SRect{Position(inside.corner.x, window.frame.Bottom() - 1), Size(length, 1)},
-                .start = geometry.start, .thumb = geometry.thumb, .focused = &window == Top()
+                .start = geometry.start + (buttons ? 1 : 0), .thumb = geometry.thumb, .focused = &window == Top(),
+                .buttons = buttons, .can_back = offset > 0, .can_forward = offset < geometry.maximum
             });
         };
 

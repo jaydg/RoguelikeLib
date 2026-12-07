@@ -1370,11 +1370,47 @@ private:
     {
         const SDL_FRect track = Px(bar.track);
         const float cell = bar.vertical ? static_cast<float>(cell_height) : static_cast<float>(cell_width);
-        Piece(art.scroll_track, track, bar.focused ? 255 : 190);
+        Fill(track, 0x20140d, 255);
+        const auto panel = [&](const SDL_FRect& box, bool active) {
+            Fill(box, active ? 0x9a7043 : 0x58432f, 255);
+            const float edge = 1.0F;
+            Fill({box.x + edge, box.y + edge, std::max(0.0F, box.w - 2 * edge),
+                  std::max(0.0F, box.h - 2 * edge)}, active ? 0x65472c : 0x32271d, 255);
+        };
         const SDL_FRect thumb = bar.vertical ?
                                 SDL_FRect{track.x, track.y + static_cast<float>(bar.start) * cell, track.w, static_cast<float>(bar.thumb) * cell} :
                                 SDL_FRect{track.x + static_cast<float>(bar.start) * cell, track.y, static_cast<float>(bar.thumb) * cell, track.h};
-        Piece(art.scroll_thumb, thumb, bar.focused ? 255 : 190);
+        panel(thumb, bar.focused);
+        if ((bar.vertical ? thumb.h : thumb.w) >= 12.0F) {
+            if (bar.vertical) {
+                Fill({thumb.x + thumb.w * 0.25F, thumb.y + thumb.h / 2, thumb.w * 0.5F, 1}, 0xc49b65, 255);
+            } else {
+                Fill({thumb.x + thumb.w / 2, thumb.y + thumb.h * 0.25F, 1, thumb.h * 0.5F}, 0xc49b65, 255);
+            }
+        }
+        if (bar.buttons) {
+            const float cell_w = static_cast<float>(cell_width);
+            const float cell_h = static_cast<float>(cell_height);
+            const SDL_FRect first{track.x, track.y, cell_w, cell_h};
+            const SDL_FRect last{bar.vertical ? track.x : track.x + track.w - cell_w,
+                                 bar.vertical ? track.y + track.h - cell_h : track.y, cell_w, cell_h};
+            const auto button = [&](const SDL_FRect& box, bool forward, bool enabled) {
+                panel(box, bar.focused && enabled);
+                SDL_SetRenderDrawColor(renderer, enabled ? 235 : 130, enabled ? 201 : 105, enabled ? 145 : 80, 255);
+                const float cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+                const float radius = std::max(2.0F, std::min(box.w, box.h) * 0.22F);
+                const float direction = forward ? 1.0F : -1.0F;
+                if (bar.vertical) {
+                    SDL_RenderLine(renderer, cx - radius, cy - direction * radius / 2, cx, cy + direction * radius / 2);
+                    SDL_RenderLine(renderer, cx, cy + direction * radius / 2, cx + radius, cy - direction * radius / 2);
+                } else {
+                    SDL_RenderLine(renderer, cx - direction * radius / 2, cy - radius, cx + direction * radius / 2, cy);
+                    SDL_RenderLine(renderer, cx + direction * radius / 2, cy, cx - direction * radius / 2, cy + radius);
+                }
+            };
+            button(first, false, bar.can_back);
+            button(last, true, bar.can_forward);
+        }
     }
 
     void DrawPopup(const SPopupLook& popup, const SContent& content)
