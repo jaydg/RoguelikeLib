@@ -231,6 +231,11 @@ private:
     // Runs of text rendered white, in regular and bold, by their text
     std::unordered_map<std::string, SDL_Texture*> runs;
 
+    // A layer the program draws itself, under an area of cells, in place
+    // of their glyphs: a map drawn in pictures rather than in characters
+    std::optional<SRect> layer_cells;
+    std::function<void(SDL_Renderer*, const SDL_FRect&)> layer;
+
     std::deque<SKey> pending;
     std::optional<Position> mouse_cell;
     bool closed = false;
@@ -535,15 +540,41 @@ private:
         SDL_RenderTexture(renderer, grounds, &from, &to);
     }
 
+    // Whether a cell is under the layer, and so drawn by it, not as a glyph
+    [[nodiscard]] bool Layered(std::size_t x, std::size_t y) const
+    {
+        return layer && layer_cells && layer_cells->Contains(Position(x, y));
+    }
+
+    // The layer, clipped to its cells, over a ground of the background
+    void DrawLayer()
+    {
+        if (!layer || !layer_cells) {
+            return;
+        }
+
+        const SDL_FRect area = Px(*layer_cells);
+        const SDL_Rect clip{static_cast<int>(area.x), static_cast<int>(area.y), static_cast<int>(area.w), static_cast<int>(area.h)};
+        Fill(area, background, 255);
+        SDL_SetRenderClipRect(renderer, &clip);
+        layer(renderer, area);
+        SDL_SetRenderClipRect(renderer, nullptr);
+    }
+
     void DrawGrid()
     {
         SetDrawColour(renderer, background);
         SDL_RenderClear(renderer);
         TakeGrounds();
         DrawGrounds({Position(0, 0), shown_size}, 1.0F);
+        DrawLayer();
 
         for (std::size_t y = 0; y < shown_size.y; ++y) {
             for (std::size_t x = 0; x < shown_size.x; ++x) {
+                if (Layered(x, y)) {
+                    continue;
+                }
+
                 const SCell& cell = shown[y * shown_size.x + x];
                 DrawCell(x, y, cell, cell.rgb);
             }
@@ -576,6 +607,10 @@ private:
 
         for (std::size_t y = cells.corner.y; y < cells.Bottom() && y < shown_size.y; ++y) {
             for (std::size_t x = cells.corner.x; x < cells.Right() && x < shown_size.x; ++x) {
+                if (Layered(x, y)) {
+                    continue;
+                }
+
                 const SCell& cell = shown[y * shown_size.x + x];
                 DrawCell(x, y, cell, Beneath(cell.rgb));
             }
@@ -1894,6 +1929,28 @@ public:
         }
 
         Present();
+    }
+
+    /// Draws `draw` under the cells of `cells`, in place of their glyphs, from the next
+    /// screen shown on: it is given the renderer and the cells' rectangle in pixels, clipped
+    /// to it, cleared to the background. The windows are drawn over it as over the cells.
+    void SetLayer(const SRect& cells, std::function<void(SDL_Renderer*, const SDL_FRect&)> draw)
+    {
+        layer_cells = cells;
+        layer = std::move(draw);
+    }
+
+    /// The cells drawn as glyphs again
+    void ClearLayer()
+    {
+        layer_cells.reset();
+        layer = nullptr;
+    }
+
+    /// A cell's rectangle in pixels, for what a layer draws to line up with the cells
+    [[nodiscard]] SDL_FRect CellRect(const SRect& cells) const
+    {
+        return Px(cells);
     }
 
     [[nodiscard]] CPainter* WindowPainter() override
