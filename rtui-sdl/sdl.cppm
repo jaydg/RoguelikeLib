@@ -1319,7 +1319,10 @@ private:
         DrawGround(look.frame);
 
         if (frame != nullptr) {
-            FrameOf(*frame, rect, look.focused);
+            // The title and close button occupy the first row. Run the top
+            // edge through their middle, keeping the bottom edge in place.
+            const float top_inset = std::min(rect.h, static_cast<float>(cell_height) * 0.25F);
+            FrameOf(*frame, {rect.x, rect.y + top_inset, rect.w, rect.h - top_inset}, look.focused);
         }
 
         const float row = static_cast<float>(cell_height);
