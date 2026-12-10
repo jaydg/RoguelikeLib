@@ -438,19 +438,41 @@ export void FillHills(
 
         if (params.fallen_logs && masked_cells.size() >= 40) {
             int remaining = std::max(1, static_cast<int>(masked_cells.size() / 300));
+            // Each place has a draw of its own, and the lowest are tried first,
+            // so that the logs lie scattered over the whole hillside.
+            std::vector<std::pair<double, Position>> candidates;
             for (const auto& cell : masked_cells) {
+                const double draw = HashNoise(static_cast<int>(cell.x), static_cast<int>(cell.y), seed + 2);
+                if (draw <= 0.03) {
+                    candidates.emplace_back(draw, cell);
+                }
+            }
+            std::ranges::sort(candidates, {}, [](const auto& c) { return c.first; });
+
+            // a log lies by itself: touching another it would read as one long one
+            auto alone = [&](int x, int y) {
+                for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        if (!map.inside(x + dx, y + dy)) continue;
+                        const auto type = map.get(x + dx, y + dy).getType();
+                        if (type == "fallen_log" || type == "fallen_log_vertical") return false;
+                    }
+                }
+                return true;
+            };
+
+            for (const auto& [draw, cell] : candidates) {
                 if (remaining == 0) break;
                 const int cx = static_cast<int>(cell.x);
                 const int cy = static_cast<int>(cell.y);
-                if (HashNoise(cx, 2, seed) > 0.03 || !ground(cx, cy)) continue;
 
-                const bool vertical = HashNoise(cx, 3, seed) < 0.5;
-                const int log_size = HashNoise(cx, 4, seed) < 0.5 ? 2 : 3;
+                const bool vertical = HashNoise(cx, cy, seed + 3) < 0.5;
+                const int log_size = HashNoise(cx, cy, seed + 4) < 0.5 ? 2 : 3;
                 std::vector<Position> log_cells;
                 for (int offset = 0; offset < log_size; ++offset) {
                     const int lx = cx + (vertical ? 0 : offset);
                     const int ly = cy + (vertical ? offset : 0);
-                    if (!map.inside(lx, ly) || !mask.get(lx, ly) || !ground(lx, ly)) break;
+                    if (!map.inside(lx, ly) || !mask.get(lx, ly) || !ground(lx, ly) || !alone(lx, ly)) break;
                     if (region_id && region_id->get(lx, ly) != region_id->get(cx, cy)) break;
                     log_cells.emplace_back(lx, ly);
                 }

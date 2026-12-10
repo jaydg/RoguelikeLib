@@ -202,6 +202,42 @@ void TestBiomes()
         Check(bog_count == 30 * 30, "FillBiome variant dispatcher correctly delegates to FillBog");
     }
 
+    // Fallen logs lie by themselves: none runs on into another
+    {
+        RL::CMap map(RL::Size(200, 100));
+        map.Clear("grass");
+        RL::CMatrix<bool> mask(map.getSize(), true);
+        const auto is_log = [&](std::size_t x, std::size_t y) {
+            const auto type = map.get(x, y).getType();
+            return type == "fallen_log" || type == "fallen_log_vertical";
+        };
+        std::size_t logs = 0, largest = 0;
+        for (unsigned seed = 0; seed < 8; ++seed) {
+            RL::FillHills(map, mask, {}, nullptr, nullptr, seed);
+            std::vector<bool> seen(200 * 100);
+            for (std::size_t y = 0; y < 100; ++y) {
+                for (std::size_t x = 0; x < 200; ++x) {
+                    if (seen[y * 200 + x] || !is_log(x, y)) continue;
+                    std::vector<RL::Position> run{RL::Position(x, y)};
+                    seen[y * 200 + x] = true;
+                    for (std::size_t i = 0; i < run.size(); ++i) {
+                        for (int dy = -1; dy <= 1; ++dy) {
+                            for (int dx = -1; dx <= 1; ++dx) {
+                                const RL::Position next(run[i].x + dx, run[i].y + dy);
+                                if (!map.inside(next) || seen[next.y * 200 + next.x] || !is_log(next.x, next.y)) continue;
+                                seen[next.y * 200 + next.x] = true;
+                                run.push_back(next);
+                            }
+                        }
+                    }
+                    ++logs;
+                    largest = std::max(largest, run.size());
+                }
+            }
+        }
+        Check(logs > 0 && largest <= 3, "FillHills lays single fallen logs, apart from one another");
+    }
+
     // 5. CreateCaveAndGlade with TerrainBiome
     {
         RL::CMap map(RL::Size(40, 40));
