@@ -829,7 +829,7 @@ inline std::vector<SLocation> CreateRiverland(
 // Backward-compatibility aliases for GenerateForest
 
 /**
- * @brief Backward-compatibility alias for @ref CreateRiverland(CMap&, const TerrainBiome&, std::size_t, std::size_t, std::size_t, std::size_t).
+ * @brief Backward-compatibility alias for @ref CreateRiverland(CMap&, const TerrainBiome&, std::size_t, std::size_t, std::size_t, std::size_t, bool).
  */
 inline std::vector<SLocation> GenerateForest(
     CMap& map,
@@ -844,7 +844,7 @@ inline std::vector<SLocation> GenerateForest(
 }
 
 /**
- * @brief Backward-compatibility alias for @ref CreateRiverland(CMap&, float, float, std::size_t, std::size_t, std::size_t, std::size_t, float).
+ * @brief Backward-compatibility alias for @ref CreateRiverland(CMap&, float, float, std::size_t, std::size_t, std::size_t, std::size_t, float, bool).
  */
 inline std::vector<SLocation> GenerateForest(
     CMap& map,

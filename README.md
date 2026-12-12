@@ -35,7 +35,7 @@ Full documentation, user guides, and API reference are generated with
 Doxygen and published to GitHub Pages:
 
 📖 **[Online Documentation](https://joachim.github.io/RoguelikeLib/)**  
-*(or open `build/docs/html/index.html` after running `doxygen`)*
+*For a local copy, see [Generating Documentation Locally](#generating-documentation-locally).*
 
 The documentation is split into separate tracks for each library:
 
@@ -181,9 +181,11 @@ xmake run demo-game
 
 ## Generating Documentation Locally
 
-To generate the documentation locally:
+Install Doxygen (the deployment workflow uses 1.16.1), Graphviz, a LaTeX
+distribution, and Ghostscript. Run these commands from the repository root:
 
 ```sh
+mkdir -p build/docs
 doxygen Doxyfile
 ```
 

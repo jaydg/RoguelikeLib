@@ -215,7 +215,7 @@ export {
     /**
      * @brief Tests if a random integer in `[0, value)` is strictly less than `limit`.
      *
-     * Evaluates a probability of @f$ \min(1.0, \frac{\text{limit}}{\text{value}}) @f$.
+     * Evaluates a probability of @f$ \min(1.0, \frac{\mathrm{limit}}{\mathrm{value}}) @f$.
      *
      * @param limit Threshold value.
      * @param value Range denominator (`[0, value)`). Returns false if `value == 0`.
