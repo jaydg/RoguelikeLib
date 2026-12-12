@@ -24,17 +24,19 @@ target("MyGame")
 
 ## C++20 Module Structure
 
-All RoguelikeLib components are exported as C++20 modules under the `rl.*` namespace hierarchy:
+All RoguelikeLib components are exported as C++20 modules with `rl.*` names:
 
 | Module | Purpose | Key Symbols |
 | :--- | :--- | :--- |
-| `rl.position` | 2D Coordinates, sizes, directions, and areas | `RL::Position`, `RL::Size`, `RL::Rect`, `RL::Direction` |
-| `rl.tile` | Map cell representations, flags, and glyphs | `RL::CTile`, `RL::ETileFlags` |
+| `rl.position` | 2D coordinates and dimensions | `RL::Position`, `RL::Size` |
+| `rl.directions` | Cardinal and diagonal directions | `RL::Direction`, `RL::EDirection` |
+| `rl.tile` | Map cell representations, flags, and glyphs | `RL::CTile`, `RL::STileData` |
 | `rl.map` | 2D grid map container and stamping | `RL::CMap` |
 | `rl.matrix` | Generic 2D matrix container | `RL::CMatrix<T>` |
-| `rl.randomness` | High-performance RNG (Xoshiro256++) | `RL::Random()`, `RL::InitRandomness()`, `RL::RandomInt()` |
-| `rl.fov` | Field of View computation | `RL::CalculateFov()` |
-| `rl.pathfinding` | A* and Dijkstra pathfinding | `RL::FindPath()`, `RL::BuildDistanceMap()` |
+| `rl.randomness` | High-performance RNG (Xoshiro256++) | `RL::Random()`, `RL::InitRandomness()`, `RL::RandomBetween()` |
+| `rl.fov` | Field of View computation | `RL::CFOV` |
+| `rl.pathfinding` | A* pathfinding | `RL::FindPath()` |
+| `rl.distancemap` | Multi-source distance maps | `RL::CDistanceMap` |
 | `rl.mapgenerators` | Procedural map generators umbrella module | `rl.mapgenerators.*` |
 | `rl.maputils` | Road construction, carving, and stitching | `RL::BuildWindingPath()`, `RL::StampTownWithRoads()`, `RL::AddRoadWithBridges()` |
 | `rl.scheduler` | Turn-based scheduling and event queues | `RL::CScheduler` |
@@ -64,17 +66,18 @@ int main() {
     RL::CMap map(RL::Size(80, 40));
 
     // 3. Generate a dungeon
-    RL::CreateDelveDungeon(map);
+    RL::CreateDelve(map);
 
     // 4. Compute field of view from a player position
     RL::Position player(40, 20);
     const int radius = 10;
-    RL::CalculateFov(map, player, radius);
+    RL::CFOV visible(&map);
+    visible.Calculate(player, radius);
 
     // 5. Inspect visible cells
-    for (int y = 0; y < map.getSize().h; ++y) {
-        for (int x = 0; x < map.getSize().w; ++x) {
-            if (map.GetTile(RL::Position(x, y)).isVisible()) {
+    for (std::size_t y = 0; y < map.getHeight(); ++y) {
+        for (std::size_t x = 0; x < map.getWidth(); ++x) {
+            if (visible.get(x, y)) {
                 // Render or inspect cell...
             }
         }
