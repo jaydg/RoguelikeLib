@@ -1,6 +1,6 @@
 # RoguelikeLib & RTUI
 
-[![Deploy Documentation](https://github.com/RoguelikeLib/RoguelikeLib/actions/workflows/docs.yml/badge.svg)](https://github.com/RoguelikeLib/RoguelikeLib/actions/workflows/docs.yml)
+[![Deploy Documentation](https://github.com/jaydg/RoguelikeLib/actions/workflows/docs.yml/badge.svg)](https://github.com/jaydg/RoguelikeLib/actions/workflows/docs.yml)
 [![License](https://img.shields.io/badge/license-BSD-blue.svg)](LICENSE)
 
 A modern C++20 toolkit for roguelike games and terminal applications.
@@ -36,7 +36,8 @@ capabilities.
 Full documentation, user guides, and API reference are generated with
 Doxygen and published to GitHub Pages:
 
-📖 **[Online Documentation](https://joachim.github.io/RoguelikeLib/)**  
+📖 **[Online Documentation](https://jaydg.github.io/RoguelikeLib/)**
+
 *For a local copy, see [Generating Documentation Locally](#generating-documentation-locally).*
 
 The documentation is split into separate tracks for each library:
