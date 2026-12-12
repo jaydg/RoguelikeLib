@@ -52,10 +52,15 @@ std::vector<RL::SBuilding> buildings = RL::CreateGrowthTown(town_map, 80, &gates
 std::println("Generated {} buildings and {} gates", buildings.size(), gates.size());
 for (const auto& b : buildings) {
     std::println("Building at ({}, {}) with door at ({}, {})",
-                 b.rect.pos.x, b.rect.pos.y, b.door.x, b.door.y);
+                 b.corner1.x, b.corner1.y, b.door.x, b.door.y);
 }
 ```
 
+The returned buildings give their inclusive outer wall corners
+(`corner1` and `corner2`) and their street-facing `door`. The optional
+gate vector is cleared and filled with town-local corridor cells where
+roads pass through the ramparts.
+
 ### Notes & Edge Cases
 - **Building Count**: If the requested number of buildings exceeds the available parcel space inside the walls, the generator places as many as will fit and returns the actual list.
-- **Small Maps**: Empty maps and maps smaller than 19×19 cells receive simple crossing paths without buildings to avoid generation failure.
+- **Small Maps**: A nonempty map with either dimension below 19 gets simple crossing paths. Empty maps return immediately. Both cases return no buildings or gates.

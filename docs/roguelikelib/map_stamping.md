@@ -17,9 +17,8 @@ void Stamp(const CMap& source,
 ```
 
 ### Key Behaviors
-- **Preserves Full Tile Properties**: Copies whole tiles including glyphs,
-  foreground and background colours, transparency, and movement passability
-  flags.
+- **Preserves Full Tile Properties**: Copies each tile’s type, glyph, RGB colour, transparency, and
+  movement passability.
 - **Snapshot Safety**: Overlapping self-stamps safely read an internal
   snapshot before writing.
 - **Clipping**: Stamps are automatically clipped to the destination map's
@@ -46,7 +45,7 @@ const std::array<std::string_view, 1> skip{"grass"};
 wilderness.Stamp(town, RL::Position(210, 120), skip);
 ```
 
-@note Callers should translate any returned `RL::SBuilding` positions by the
+@note Callers should translate the returned buildings' `corner1`, `corner2`, and `door` positions by the
 `origin` offset when storing global building metadata.
 
 <hr/>
@@ -56,32 +55,45 @@ wilderness.Stamp(town, RL::Position(210, 120), skip);
 To automatically connect a stamped town's gates to an existing wilderness road
 network, import `rl.maputils` and call `RL::StampTownWithRoads`:
 
+The example builds a Riverland road network before stamping a town into it.
+With seed 42, it reports four connected gates.
+
 ```cpp
-#include <span>
 import rl.map;
 import rl.position;
-import rl.maputils;
 import rl.mapgenerators.growthtown;
+import rl.mapgenerators.riverland;
+import rl.maputils;
+import rl.randomness;
+import std;
 
-std::vector<RL::Position> gates;
-RL::CreateGrowthTown(town, 80, &gates);
+int main() {
+    RL::InitRandomness(42);
 
-const std::size_t connected = RL::StampTownWithRoads(
-    wilderness,
-    town,
-    RL::Position(210, 120),
-    gates
-);
+    RL::CMap wilderness(RL::Size(500, 300));
+    RL::CreateRiverland(wilderness);
+
+    RL::CMap town(RL::Size(79, 50));
+    std::vector<RL::Position> gates;
+    RL::CreateGrowthTown(town, 80, &gates);
+
+    const auto connected = RL::StampTownWithRoads(
+        wilderness, town, RL::Position(210, 120), gates);
+    std::cout << "Connected " << connected << " of " << gates.size()
+              << " gates.\n";
+}
 ```
 
 `StampTownWithRoads`:
 1. Stamps the town while skipping grass tiles to preserve wilderness terrain
    outside the ramparts.
-2. Routes single-tile road connections from external gate positions to
+2. Routes single-tile road connections from the town-local openings at the ramparts to
    surviving wilderness `corridor` or `bridge` tiles.
 3. Prefers clear ground, clears trees and rocks where necessary, and builds
    bridges over water.
 4. Returns the total count of gates successfully connected to the road network.
+   The stamp still takes effect if there are no reachable surviving roads; in
+   that case the result is zero.
 
 ---
 
