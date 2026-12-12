@@ -1,0 +1,63 @@
+name: Check Documentation
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  docs-check:
+    runs-on: ubuntu-latest
+    container: fedora:45
+    env:
+      XMAKE_ROOT: "y"
+    steps:
+      - name: Install documentation and build tools
+        run: |
+          dnf -y install git python3 xmake clang gcc-c++ libstdc++-devel \
+            doxygen graphviz ghostscript texlive-latex texlive-dvips \
+            texlive-iftex texlive-graphics texlive-xcolor texlive-newunicodechar
+
+      - uses: actions/checkout@v4
+
+      - name: Generate documentation and fail on warnings
+        run: |
+          mkdir -p build/docs
+          (cat Doxyfile; printf '\nWARN_AS_ERROR = FAIL_ON_WARNINGS\n') | doxygen -
+          test -s build/docs/html/index.html
+
+      - name: Build the quickstarts from the published snippets
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+          import tempfile
+
+          repository = Path.cwd()
+          resource = subprocess.check_output(
+              ["clang++", "-print-resource-dir"], text=True
+          ).strip()
+
+          for library in ("roguelikelib", "rtui"):
+              guide = (repository / "docs" / library / "getting_started.md").read_text()
+              snippets = {
+                  language: re.search(rf"^```{language}\n(.*?)^```$", guide, re.M | re.S)[1]
+                  for language in ("lua", "cpp")
+              }
+              with tempfile.TemporaryDirectory(prefix=f"quickstart-{library}-") as path:
+                  project = Path(path)
+                  (project / "src").mkdir()
+                  (project / "src/main.cpp").write_text(snippets["cpp"])
+                  (project / "xmake.lua").write_text(
+                      snippets["lua"].replace("path/to/RoguelikeLib", repository.as_posix())
+                  )
+                  subprocess.run(
+                      ["xmake", "config", "--toolchain=clang", f"--cxflags=-resource-dir={resource}"],
+                      cwd=project, check=True
+                  )
+                  subprocess.run(["xmake", "build", "-j", "1"], cwd=project, check=True)
+                  if library == "roguelikelib":
+                      subprocess.run(["xmake", "run", "MyGame"], cwd=project, check=True)
+          PY
