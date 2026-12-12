@@ -65,3 +65,6 @@ input_win.setPrompt("<#ffff00>Name: ");
 
 Open either widget with `windows.Open(widget)`. The application decides when
 to close a prompt, typically after consuming a submission or cancellation.
+
+See “Running a Text Prompt” in the [window manager guide](windows_docking.md) for
+a complete terminal application.
