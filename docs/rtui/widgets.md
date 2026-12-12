@@ -10,7 +10,7 @@ The `rtui.list` module provides `RL::CListWindow`, a versatile selectable list w
 
 ```cpp
 import rtui.list;
-import rtui.windows;
+import std;
 
 std::vector<std::string> items = {
     "Health Potion",
@@ -19,9 +19,9 @@ std::vector<std::string> items = {
     "Ration of Food"
 };
 
-auto list_win = std::make_shared<RL::CListWindow>(
+RL::CListWindow list_win(
     "Inventory",
-    RL::Rect(10, 5, 35, 12),
+    {RL::Position(10, 5), RL::Size(35, 12)},
     items
 );
 ```
@@ -34,30 +34,34 @@ auto list_win = std::make_shared<RL::CListWindow>(
 - **Markup Support**: Calling `setMarkup(true)` interprets colour markup inside label strings while preserving proper colours when scrolled horizontally.
 - **Quick Shortcuts**:
   - `setShortcut(index, key)` assigns an individual key shortcut shown in bold in a dedicated column before the label. Pressing that key selects and activates the item.
-  - `setLetterShortcuts()` automatically assigns shortcut letters `a`–`z`, then `A`–`Z` sequentially to all items.
+  - `setLetterShortcuts()` automatically assigns shortcut letters `a`–`z`, then `A`–`Z` to the first 52 items.
 
 ---
 
 ## Text Input Window (`RL::CInputWindow`)
 
-The `rtui.input` module provides `RL::CInputWindow`, a modal-style text input popup dialog:
+The `rtui.input` module provides `RL::CInputWindow`, a floating text input window:
 
 ```cpp
 import rtui.input;
+import std;
 
 const std::size_t max_chars = 30;
-auto input_win = std::make_shared<RL::CInputWindow>(
+RL::CInputWindow input_win(
     "Enter Character Name",
-    RL::Rect(20, 8, 40, 5),
+    {RL::Position(20, 8), RL::Size(40, 5)},
     max_chars
 );
 
-input_win->setPrompt("[color=yellow]Name:[/color] ");
+input_win.setPrompt("<#ffff00>Name: ");
 ```
 
 ### Input Handling
 - **Editing**: Typed characters are appended up to the specified character limit; `Backspace` deletes the preceding character.
 - **Completion & Cancellation**:
-  - Pressing `Enter` confirms entry. Query with `TakeEntered()` (returns `true` once).
+  - Pressing `Enter` submits the current text. `TakeEntered()` returns it as a `std::optional<std::string>` and consumes the submission. An empty string is a valid submission.
   - Pressing `Escape` cancels entry. Query with `TakeCancelled()` (returns `true` once).
 - **Text Retrieval**: Read or set the current UTF-8 string with `getText()` and `setText(str)`.
+
+Open either widget with `windows.Open(widget)`. The application decides when
+to close a prompt, typically after consuming a submission or cancellation.

@@ -11,13 +11,13 @@ The `rtui.map` module bridges RoguelikeLib map data structures (`RL::CMap`) with
 ```cpp
 void DrawMap(CScreen& screen,
              const CMap& map,
-             const Rect& area,
+             const SRect& area,
              Position origin = Position(0, 0));
 ```
 
 ### Features & Performance Optimizations
 - **Origin Offset**: Renders map cells starting at `origin` within the map.
-- **Pre-Clipping & Fast Striding**: Intersects the source map and destination screen viewport before looping. It reads map tiles in cache-friendly row strides and avoids individual per-cell bounds checks inside inner drawing loops.
+- **Pre-Clipping & Fast Striding**: Intersects the source map and destination screen viewport before looping. The inner loop reads tile glyphs and colours from the map without per-cell bounds checks.
 - **Clip Safety**: Strictly respects screen clipping regions and leaves cells outside the map or viewport untouched.
 
 ---
@@ -29,7 +29,7 @@ To keep a roving player character or focal point centered within a viewport with
 ```cpp
 Position CameraOrigin(Size map_size,
                       Size viewport_size,
-                      Position focus);
+                      Position focus) noexcept;
 ```
 
 - Calculates the optimal top-left camera origin `(x, y)` to center `focus` within `viewport_size`.
@@ -39,20 +39,20 @@ Position CameraOrigin(Size map_size,
 
 ## Screen Coordinate Conversions (`RL::OnScreen`)
 
-To convert coordinates between game map space and screen terminal coordinates (e.g. for drawing dynamic entity overlays, cursors, or mouse clicks):
+Use `OnScreen` to position entity overlays or cursors on the screen:
 
 ```cpp
-std::optional<Position> OnScreen(const Rect& area,
+std::optional<Position> OnScreen(const SRect& area,
                                  Position origin,
-                                 Position map_pos);
+                                 Position map_pos) noexcept;
 ```
 
 - Converts map coordinate `map_pos` to screen cell coordinates given the viewport `area` and camera `origin`.
-- Returns `std::nullopt` if `map_pos` falls outside the currently visible viewport.
+- Returns `std::nullopt` if `map_pos` falls outside the viewport. For mouse clicks, use `ToMap(area, origin, screen_pos)` to convert in the other direction. Both helpers check the viewport rectangle only.
 
 ---
 
-## Full Viewport Loop Example
+## Drawing a Viewport and Player Overlay
 
 ```cpp
 import rtui.screen;
@@ -64,7 +64,7 @@ void RenderGame(RL::CScreen& screen,
                 const RL::CMap& map,
                 RL::Position player_pos) {
     // Dedicated 70x30 viewport on screen starting at (2, 2)
-    RL::Rect viewport_rect(2, 2, 70, 30);
+    const RL::SRect viewport_rect{RL::Position(2, 2), RL::Size(70, 30)};
 
     // Compute camera centered on the player
     RL::Position camera = RL::CameraOrigin(map.getSize(), viewport_rect.size, player_pos);
@@ -74,7 +74,7 @@ void RenderGame(RL::CScreen& screen,
 
     // Draw player avatar if within viewport
     if (auto screen_pos = RL::OnScreen(viewport_rect, camera, player_pos)) {
-        screen.Print(screen_pos->x, screen_pos->y, "[color=yellow]@[/color]");
+        screen.Put(screen_pos->x, screen_pos->y, U'@', 0xffff00);
     }
 }
 ```

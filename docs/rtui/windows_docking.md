@@ -9,12 +9,13 @@ The `rtui.windows` module provides a flexible window manager (`RL::CWindowManage
 ```cpp
 import rtui.windows;
 
+RL::CWindow window("Inventory", {RL::Position(5, 5), RL::Size(40, 20)});
 RL::CWindowManager windows;
-
-// Create a window with title and initial floating rectangle
-auto window = std::make_shared<RL::CWindow>("Inventory", RL::Rect(5, 5, 40, 20));
-windows.AddWindow(window);
+windows.Open(window);
 ```
+
+The caller owns each window. Keep it alive while it is open and call
+`windows.Close(window)` before destroying it if the manager is still in use.
 
 ### Window Options (`RL::EWindowOptions`)
 Window behavior can be restricted using bitwise flags:
@@ -27,9 +28,9 @@ Window behavior can be restricted using bitwise flags:
 | `EWindowOptions::NoUndock` | Disallows dragging a docked tab out of its docking group. |
 
 ```cpp
-auto win = std::make_shared<RL::CWindow>(
+RL::CWindow win(
     "Map Legend",
-    RL::Rect(0, 0, 30, 15),
+    {RL::Position(0, 0), RL::Size(30, 15)},
     RL::EWindowOptions::NoResize | RL::EWindowOptions::NoClose
 );
 ```
@@ -38,12 +39,14 @@ auto win = std::make_shared<RL::CWindow>(
 
 ## Docking & Tab Groups
 
-Windows can be docked against screen edges or grouped together into tabbed containers:
+Windows can be docked against screen edges with `windows.Dock(window, RL::EDock::Left, width)`, for example.
+Use `windows.Tab(window, other)` to group windows docked to the same edge:
+
 - **Tab Selection**: Clicking on a tab title focuses that window and activates its view.
 - **Docking Policies**: 
   - `windows.setAllowTabUndocking(false)` prevents users from dragging a docked tab's title out of its group.
   - `windows.setAllowTabClosing(false)` hides close buttons on tab-grouped windows.
-- **Resizing**: Full-width or docked windows remain resizable via boundary borders and corner resize grips. Docked windows can shrink across their dock edge while preserving the tab group.
+- **Resizing**: Floating windows can use corner resize grips. Docked windows resize via their borders. Docked windows can shrink across their dock edge while preserving the tab group.
 
 ---
 
