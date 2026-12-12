@@ -6,9 +6,19 @@
 
 <hr/>
 
-## Target Integration with Xmake
+## Build Requirements
 
-RTUI depends on `RoguelikeLib` for basic geometric primitives (`RL::Position`, `RL::Size`, `RL::Rect`, and `RL::CMap` support). In your `xmake.lua`:
+Install Xmake and a C++ compiler and standard library that support named
+modules and `import std`. Xmake's language setting is `c++20`, but the
+toolchain still needs to provide the standard library module. On Linux,
+the examples below were tested with Xmake 3.0.9, Clang 23, and libstdc++ 16.
+Install `clang-scan-deps` from the same Clang release. Run the native
+terminal example with interactive standard input and output.
+
+## Create and Run a Project
+
+Create a project directory with an `xmake.lua` file and a `src/main.cpp`.
+Replace the path in `includes` with the path to your RoguelikeLib checkout.
 
 ```lua
 includes("path/to/RoguelikeLib/roguelikelib")
@@ -17,11 +27,38 @@ includes("path/to/RoguelikeLib/rtui")
 target("MyTerminalApp")
     set_kind("binary")
     set_languages("c++20")
-    add_deps("RTUI") -- Publicly pulls in RoguelikeLib
-    add_files("src/**.cpp")
+    add_deps("RTUI")
+    add_files("src/main.cpp")
 ```
 
 ---
+
+### Display a Greeting
+
+Save this program as `src/main.cpp`. It displays a greeting and waits
+for a keypress.
+
+```cpp
+import rtui.terminal;
+import rtui.screen;
+
+int main() {
+    RL::CTerminal terminal;
+    RL::CScreen screen(terminal.getSize());
+    screen.Print(0, 0, "Hello from RTUI! Press any key to quit.");
+    terminal.Write(screen.Compose(true));
+    terminal.ReadKey();
+}
+```
+
+From the project directory, configure and run the example. The resource
+directory flag lets the dependency scanner find Clang's builtin headers.
+
+```sh
+xmake config --toolchain=clang --cxflags="-resource-dir=$(clang++ -print-resource-dir)"
+xmake build -j 1
+xmake run MyTerminalApp
+```
 
 ## C++20 Module Structure
 
@@ -35,38 +72,6 @@ RTUI components are exported as C++20 modules under the `rtui.*` hierarchy:
 | `rtui.list` | Interactive selectable list window widget | `RL::CListWindow` |
 | `rtui.input` | Interactive text entry window widget | `RL::CInputWindow` |
 | `rtui.map` | Map viewport drawing and camera math | `RL::DrawMap()`, `RL::CameraOrigin()`, `RL::OnScreen()` |
-| `rtui.mouse` | Mouse tracking and coordinate decoders | `RL::SMouseEvent` |
-| `rtui.utf8` | UTF-8 encoding and decoding helpers | `RL::Utf8Length()`, `RL::Utf8CharAt()` |
+| `rtui.mouse` | Mouse tracking and coordinate decoders | `RL::SMouse` |
+| `rtui.utf8` | UTF-8 encoding and decoding helpers | `RL::EncodeUTF8()`, `RL::DecodeUTF8()` |
 | `stc` | Terminal true-color and ANSI styles | Color escape helpers in `rtui/extern` |
-
----
-
-## Minimal Hello World
-
-Here is a complete interactive application that sets up the terminal, creates a screen buffer, prints a greeting, and waits for a keypress:
-
-```cpp
-import rtui.terminal;
-import rtui.screen;
-import std;
-
-int main() {
-    // 1. Enter raw terminal mode and switch to alternate screen
-    RL::CTerminal terminal;
-
-    // 2. Create a screen buffer sized to the terminal dimensions
-    RL::CScreen screen(terminal.getSize());
-
-    // 3. Print text (with optional colour markup)
-    screen.Print(2, 2, "Hello from RTUI! Press any key to quit.");
-
-    // 4. Compose and flush output
-    terminal.Write(screen.Compose(true /* true_color */));
-
-    // 5. Wait for keypress
-    auto key = terminal.ReadKey();
-
-    // CTerminal destructor automatically restores terminal state and screen!
-    return 0;
-}
-```

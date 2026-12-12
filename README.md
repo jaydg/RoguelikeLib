@@ -69,58 +69,16 @@ The documentation is split into separate tracks for each library:
 
 ---
 
-## Integration via Xmake
+## Build and Run
 
-RoguelikeLib and RTUI use [Xmake](https://xmake.io/) as their build
-system. You can include either library in your `xmake.lua`:
+The getting-started guides give the tested Xmake and compiler setup,
+a complete project, and the command to run it.
 
-### Using RoguelikeLib Alone (Zero UI Dependencies)
+- [Build a dungeon with RoguelikeLib](docs/roguelikelib/getting_started.md)
+- [Build a terminal application with RTUI](docs/rtui/getting_started.md)
 
-```lua
-includes("path/to/RoguelikeLib/roguelikelib")
-
-target("MyGame")
-    set_kind("binary")
-    set_languages("c++20")
-    add_deps("RoguelikeLib")
-    add_files("src/**.cpp")
-```
-
-```cpp
-import rl.map;
-import rl.fov;
-import rl.mapgenerators.growthtown;
-import rl.randomness;
-
-RL::CMap map(RL::Size(80, 50));
-RL::CreateGrowthTown(map);
-```
-
-### Using RTUI (Terminal UI)
-
-```lua
-includes("path/to/RoguelikeLib/roguelikelib")
-includes("path/to/RoguelikeLib/rtui")
-
-target("MyTerminalApp")
-    set_kind("binary")
-    set_languages("c++20")
-    add_deps("RTUI") -- Publicly depends on RoguelikeLib
-    add_files("src/**.cpp")
-```
-
-```cpp
-import rtui.terminal;
-import rtui.screen;
-
-RL::CTerminal terminal;
-RL::CScreen screen(terminal.getSize());
-screen.Print(2, 2, "Hello from RTUI");
-terminal.Write(screen.Compose(true));
-auto key = terminal.ReadKey();
-```
-
----
+The tests and demos each have their own `xmake.lua`. Run Xmake from
+the corresponding directory and use the toolchain setup from either guide.
 
 ## Running Tests
 
@@ -128,14 +86,15 @@ The test suite covers both RoguelikeLib and RTUI:
 
 ```sh
 cd tests
-xmake test
+xmake config --toolchain=clang --cxflags="-resource-dir=$(clang++ -print-resource-dir)"
+xmake test -j 1
 ```
 
 To run a specific test suite or test matching a pattern:
 
 ```sh
-xmake test roguelikelib-tests/Screen
-xmake test "roguelikelib-tests/*Tabs"
+xmake test -j 1 roguelikelib-tests/Screen
+xmake test -j 1 "roguelikelib-tests/*Tabs"
 ```
 
 ---
@@ -147,9 +106,9 @@ Two interactive demos are included:
 ### Feature Demo (`demo-features`)
 An interactive terminal application showcasing six core features across
 selectable tabs:
-1. **Map generators**: Interactive generation and exploration of Delve,
-   Caves, Maze, Mines, Simple City, Space Shuttle, Standard Dungeon,
-   Growth Town, Voronoi Wilderness, and Town in Wilderness.
+1. **Map generators**: Explore dungeons, towns, and wilderness maps.
+   Use `C` on Castle, Riverland, Cave and Glade, or Multi-Region Wilderness
+   to edit generator settings.
 2. **FOV**: Interactive field of view calculation with moving observers.
 3. **Path finding**: Real-time A* path calculation.
 4. **Distance map**: Dynamic Dijkstra distance field visualizer.
@@ -158,8 +117,8 @@ selectable tabs:
 
 ```sh
 cd demo-features
-xmake config
-xmake build
+xmake config --toolchain=clang --cxflags="-resource-dir=$(clang++ -print-resource-dir)"
+xmake build -j 1
 xmake run demo-features
 ```
 
@@ -170,10 +129,14 @@ custom map dimensions (e.g. `200x100`); `Q` or `Esc` to quit. Run with
 
 ### Demo Game (`demo-game`)
 
+Install the native [notcurses](https://github.com/dankamongmen/notcurses)
+development package and `pkg-config`. Check that
+`pkg-config --modversion notcurses` finds the library before configuring Xmake.
+
 ```sh
 cd demo-game
-xmake config -m debug
-xmake build
+xmake config -m debug --toolchain=clang --cxflags="-resource-dir=$(clang++ -print-resource-dir)"
+xmake build -j 1
 xmake run demo-game
 ```
 
