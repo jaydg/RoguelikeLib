@@ -113,7 +113,7 @@ std::optional<std::string> AskName() {
 
 int main() {
     if (const auto name = AskName()) {
-        std::println("Character name: {}", *name);
+        std::cout << "Character name: " << *name << '\n';
     }
 }
 ```

@@ -66,12 +66,12 @@ int main() {
                 }
             }
 
-            std::println("Visible cells: {}", visible_cells);
+            std::cout << "Visible cells: " << visible_cells << '\n';
             return 0;
         }
     }
 
-    std::println("The dungeon has no passable tiles.");
+    std::cerr << "The dungeon has no passable tiles.\n";
     return 1;
 }
 ```

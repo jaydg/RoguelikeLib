@@ -49,10 +49,11 @@ std::vector<RL::Position> gates;
 // Generate town with up to 80 buildings and retrieve gate coordinates
 std::vector<RL::SBuilding> buildings = RL::CreateGrowthTown(town_map, 80, &gates);
 
-std::println("Generated {} buildings and {} gates", buildings.size(), gates.size());
+std::cout << "Generated " << buildings.size() << " buildings and "
+          << gates.size() << " gates\n";
 for (const auto& b : buildings) {
-    std::println("Building at ({}, {}) with door at ({}, {})",
-                 b.corner1.x, b.corner1.y, b.door.x, b.door.y);
+    std::cout << std::format("Building at ({}, {}) with door at ({}, {})\n",
+                             b.corner1.x, b.corner1.y, b.door.x, b.door.y);
 }
 ```
 
