@@ -6,57 +6,67 @@ RoguelikeLib provides high-performance, thoroughly-tested implementations of cor
 
 ## Field of View (`rl.fov`)
 
-The field of view module provides precise, symmetric line-of-sight calculations adapted from Adam Milazzo's restrictive quadrant algorithm.
+`CFOV` computes a visibility matrix using Adam Milazzo's recursive
+shadowcasting. A map-backed `CFOV` borrows the map and captures its dimensions
+at construction. Keep the map alive and construct a fresh `CFOV` if its
+dimensions change. Call `Calculate` again when the observer moves or a tile's
+transparency changes. A negative radius allows vision up to the map boundaries,
+subject to obstacles.
 
 ```cpp
-import rl.map;
-import rl.position;
 import rl.fov;
-
-RL::CMap map(RL::Size(80, 50));
-RL::Position observer(25, 15);
-const int view_radius = 12;
-
-// Updates tile visibility flags on map
-RL::CalculateFov(map, observer, view_radius);
-
-// Check if a tile was revealed
-if (map.GetTile(RL::Position(28, 18)).isVisible()) {
-    // Tile is within line of sight
-}
-```
-
----
-
-## Pathfinding & Distance Transforms (`rl.pathfinding`)
-
-The pathfinding module provides optimal and heuristic routing:
-
-### 1. A* Pathfinding (`RL::FindPath`)
-Computes the shortest passable path between two positions:
-
-```cpp
 import rl.map;
 import rl.position;
-import rl.pathfinding;
 
-RL::Position start(10, 10);
-RL::Position goal(45, 30);
-
-std::vector<RL::Position> path = RL::FindPath(map, start, goal);
-if (!path.empty()) {
-    // Step-by-step coordinates from start to goal
+int main() {
+    RL::CMap map(RL::Size(80, 50));
+    map.Clear("room");
+    RL::CFOV visible(&map);
+    visible.Calculate(RL::Position(25, 15), 12);
+    return visible.get(RL::Position(28, 18)) ? 0 : 1;
 }
 ```
 
-### 2. Distance Transforms (`RL::BuildDistanceMap`)
-Computes a Dijkstra flow field / distance map from one or more target goals across the map:
+## A* Pathfinding (`rl.pathfinding`)
+
+`FindPath` returns whether it found a path and writes the steps to an output
+vector. The sequence excludes the start and includes the goal. The search
+traverses tiles whose passability matches the goal's. Pass `false` as the last
+argument to restrict movement to four cardinal directions.
+
+## Distance Maps (`rl.distancemap`)
+
+`CDistanceMap` computes the minimum cumulative cost to one or more goals.
+It uses breadth-first search for uniform costs and Dijkstra's algorithm for
+weighted terrain. Use `Reachable` or compare `Distance` with
+`CDistanceMap::unreachable` before using a distance. `NextStep` gives the
+next position toward a goal, if one is available.
+
+After terrain changes, pass every changed position to
+`Mend(map, changed_positions)` to repair the field. Rebuild if `Mend` returns
+`false`, for example after a resize or a change to a goal tile. Build a new
+field if the goals or movement costs change.
 
 ```cpp
-RL::CMatrix<int> dist_map = RL::BuildDistanceMap(map, goal);
+import rl.distancemap;
+import rl.pathfinding;
+import std;
 
-// Get distance to goal from any tile:
-int distance_in_steps = dist_map.Get(RL::Position(15, 20));
+int main() {
+    RL::CMap map(RL::Size(80, 50));
+    map.Clear("room");
+    const RL::Position start(10, 10);
+    const RL::Position goal(45, 30);
+
+    std::vector<RL::Position> path;
+    if (!RL::FindPath(map, start, goal, path, false)) {
+        return 1;
+    }
+
+    const std::array goals{goal};
+    const RL::CDistanceMap distances(map, goals, {}, RL::Neighbors::Cardinal4);
+    return distances.Distance(start) == static_cast<int>(path.size()) ? 0 : 1;
+}
 ```
 
 ---
@@ -76,9 +86,9 @@ import rl.randomness;
 RL::InitRandomness(1337);
 
 // Draw random numbers:
-double real_val = RL::Random();               // [0.0, 1.0)
-int dice_roll   = RL::RandomInt(1, 6);         // [1, 6] inclusive
-std::size_t idx = RL::RandomIndex(my_vec.size()); // [0, size - 1]
+float real_val = RL::RandomFloat();       // [0.0, 1.0)
+unsigned dice_roll = RL::RandomBetween(1, 7); // [1, 7)
+unsigned idx = RL::Random(10);            // [0, 10)
 ```
 
 ---
@@ -91,9 +101,11 @@ A Markov-chain name generator adapted from Kusigrosz:
 import rl.names;
 
 RL::CNameGenerator names;
-names.Learn("Arthur", "Lancelot", "Gawain", "Percival", "Galahad");
+names.AddWords("Arthur Lancelot Gawain Percival Galahad");
 
-std::string hero_name = names.GenerateName();
+// An optional string. No value means generation did not find a name
+// within the token and length limits.
+auto hero_name = names.Generate(2, 6);
 ```
 
 ---
@@ -111,7 +123,7 @@ The calendar module provides `RL::CCalendar` for custom in-game year structures,
 import rl.calendar;
 import std;
 
-// 1. Define a 4-season calendar starting on day 10 of the year
+// 1. Define a 4-season calendar with a zero-based day-of-year offset of 10
 RL::CCalendar calendar({
     {"Thawmoon", 30},
     {"Seedmoon", 30},
@@ -137,7 +149,7 @@ The clock module provides `RL::CClock` for tracking time of day in turn-based wo
 
 - **Turn-to-Time Progression**: Advance by a configurable number of minutes per turn (`RL::CClock::Advance()`).
 - **Time Queries**: Query hour (0-23), minute (0-59), minute of the day (0-1439), and elapsed days (0 on day 1).
-- **Serialization**: Simple state saving and restoring via `RL::CClock::Minutes()` and `RL::CClock::FromMinutes()`.
+- **Serialization**: Save the clock’s `Minutes()` and the configured minutes per turn. Restore with `RL::CClock::FromMinutes(minutes_per_turn, minutes)`.
 - **Timestamp Formatting**: `RL::CClock::ToString()` produces standard `"HH:MM"` 24-hour time strings.
 - **Daily Schedules**: `RL::CDailySchedule<T>` maps times of day to states (e.g. dawn, day, dusk, night) with automatic wrap-around past midnight.
 
@@ -174,7 +186,7 @@ The scheduler module provides `RL::CScheduler<Id>` to drive turn order in turn-b
 - **Deterministic Turn Order**: Actors scheduled for the exact same tick act strictly in the order they were scheduled (FIFO tie-breaking).
 - **Identifier Decoupling**: Stores copyable actor handles (`Id`) such as pointers, integer entity IDs, or strings without taking ownership.
 - **Dynamic Updates & Removal**: Re-scheduling an actor adjusts their scheduled time; `Remove()` cancels turns in @f$O(\log N)@f$.
-- **Complete Serialization**: Inspect upcoming turns with `Scheduled()` and restore timeline state with `Restore()`.
+- **Serialization**: Save `Now()` and the ordered entries returned by `Scheduled()`. Restore with `Restore(now, entries)` to preserve the current tick and same-tick turn order. Use persistent actor IDs or remap handles when loading.
 
 ```cpp
 import rl.scheduler;
