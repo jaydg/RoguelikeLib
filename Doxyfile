@@ -1,11 +1,11 @@
 # Doxyfile for RoguelikeLib & RTUI
 
 PROJECT_NAME           = "RoguelikeLib & RTUI"
-PROJECT_BRIEF          = "Independent C++20 Roguelike Algorithms and Terminal UI Libraries"
+PROJECT_BRIEF          = "C++20 Roguelike Algorithms and Character-Cell UI"
 OUTPUT_DIRECTORY       = build/docs
 
 # Input settings
-INPUT                  = docs roguelikelib rtui
+INPUT                  = docs roguelikelib rtui rtui-sdl
 FILE_PATTERNS          = *.cppm *.h *.hpp *.cpp *.md
 RECURSIVE              = YES
 USE_MDFILE_AS_MAINPAGE = docs/mainpage.md

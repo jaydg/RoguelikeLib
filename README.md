@@ -5,7 +5,9 @@
 
 A modern C++20 toolkit for roguelike games and terminal applications.
 
-This repository provides **two independent libraries under one roof**:
+RoguelikeLib provides the core algorithms. RTUI builds on that core and
+can display its interface in a terminal or, with the optional SDL backend,
+in a graphical window.
 
 1. **RoguelikeLib Core (`roguelikelib`)**  
    A standalone, portable C++20 algorithmic library providing procedural
@@ -16,7 +18,7 @@ This repository provides **two independent libraries under one roof**:
    framework.
 
 2. **Roguelike Terminal UI (`rtui`)**  
-   An independent C++20 terminal UI framework for POSIX environments.
+   A C++20 UI library that depends on RoguelikeLib for geometry and maps.
    It provides raw terminal mode ownership, differential screen buffer
    compositing, a docking window manager with tab groups, mouse-drag
    scrollbars, interactive widgets (lists, text input), and map
@@ -53,7 +55,7 @@ The documentation is split into separate tracks for each library:
 
 ### RTUI Guides
 - **[Getting Started](docs/rtui/getting_started.md)**:
-  UI architecture and writing your first interactive terminal program.
+  Build an interactive terminal program or add the SDL3 backend.
 - **[Screen & Terminal Lifecycle](docs/rtui/screen_terminal.md)**:
   POSIX terminal ownership (`RL::CTerminal`), signal safety, and
   differential frame updates (`RL::CScreen`).
@@ -167,6 +169,6 @@ from several contributors (see [AUTHORS](AUTHORS)):
 - **Adam Milazzo**: Field of view algorithm (`rl.fov`).
 - **illyigan**: Terminal color formatting (`stc`).
 - **Sebastiano Vigna & David Blackman**: PRNG engine based on
-  xoshiro256++ 1.0 (`rl.extern.xoshiro256`).
+  xoshiro256++ 1.0 (`xoshiro256`).
 
 Licensed under the [BSD 3-Clause License](LICENSE).

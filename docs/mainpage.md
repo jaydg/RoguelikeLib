@@ -2,11 +2,8 @@
 
 Welcome to the documentation for **RoguelikeLib** and **RTUI**.
 
-@attention **Two Independent Libraries Under One Roof**
-<br>
-This repository provides two decoupled C++20 libraries:
-1. **RoguelikeLib Core (`roguelikelib`)**: An algorithmic roguelike toolkit covering procedural map generation, field-of-view, pathfinding, distance transforms, scheduling, randomness, and name generation. **It has zero terminal or graphical UI dependencies** and can be integrated into any game engine, console tool, or graphical framework.
-2. **Roguelike Terminal UI (`rtui`)**: A standalone terminal UI and windowing library providing raw POSIX terminal abstraction, differential screen compositing, a docking window manager with tab groups, scrollbar dragging, interactive widgets, and map viewport rendering.
+- **RoguelikeLib Core (`roguelikelib`)** provides procedural maps, field of view, pathfinding, distance maps, scheduling, randomness, and name generation. It has no terminal or graphics dependencies.
+- **Roguelike Terminal UI (`rtui`)** uses the core library for maps and geometry. It provides screen compositing, docking, and widgets. The optional **RTUI-SDL (`rtui-sdl`)** target renders RTUI in an SDL3 window.
 
 <hr/>
 
@@ -27,7 +24,7 @@ Algorithms and procedural generation tools with zero graphical dependencies:
 
 Terminal abstraction and rich text-mode interface components:
 
-- **\ref rtui_getting_started "Getting Started with RTUI"**: UI architecture, Xmake target dependency, and building your first terminal application.
+- **\ref rtui_getting_started "Getting Started with RTUI"**: Build a terminal application or integrate the optional SDL3 backend.
 - **\ref rtui_screen_terminal "Terminal Lifecycle & Screen Compositing"**: POSIX terminal ownership (`RL::CTerminal`), signal safety, and differential frame compositing (`RL::CScreen`).
 - **\ref rtui_windows_docking "Window Manager & Docking"**: Floating and docked windows, tab groups, undocking rules, focus handling, and scrollbar dragging.
 - **\ref rtui_widgets "Widgets: List & Input Windows"**: Ready-to-use widgets: selectable lists (`RL::CListWindow`) and text input prompts (`RL::CInputWindow`).
@@ -39,6 +36,6 @@ Terminal abstraction and rich text-mode interface components:
 
 Browse the extracted API documentation generated directly from the C++20 module code:
 
-- [**C++20 Modules**](modules.html): Index of all exported modules (`rl.*` and `rtui.*`).
+- [**C++20 Modules**](modules.html): Index of modules for the core library, RTUI, and the SDL backend.
 - [**Class & Struct Index**](annotated.html): Alphabetical list of classes, structs, and interfaces.
-- [**Namespaces**](namespaces.html): All types organized under the `RL` namespace.
+- [**Namespaces**](namespaces.html): Browse the `RL` namespace and its API.
