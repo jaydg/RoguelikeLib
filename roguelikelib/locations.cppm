@@ -19,7 +19,8 @@ export namespace RL
 
 enum class ELocationType {
     Clearing,   // an open area in a forest
-    Town        // the settlement a wilderness starts out in
+    Town,       // the settlement a wilderness starts out in
+    Cave        // a natural cave, one a mine's workings broke into, say
 };
 
 struct SLocation {
