@@ -84,6 +84,9 @@ enum class StoreFlag {
     DEFAULT = PERM
 };
 
+// Whether a cell may be dug: every cell, where no test is given
+using MayDig = std::function<bool(const Position&)>;
+
 } // end of export namespace delve_detail
 
 namespace delve_detail
@@ -472,6 +475,11 @@ void RandDigperm(std::array<int, 256>& digperm)
     }
 }
 
+bool Allowed(const MayDig& may_dig, int x, int y)
+{
+    return !may_dig || may_dig(Position(static_cast<std::size_t>(x), static_cast<std::size_t>(y)));
+}
+
 struct CellStore {
     std::vector<Position> cells;
     std::size_t index = 0;
@@ -550,9 +558,11 @@ bool IsPermitted(const CMap& level, const std::array<int, 256>& digperm, std::si
     return static_cast<int>(Random(1000)) < digperm[bitmap];
 }
 
-int DigCell(CMap& level, CellStore& cstore, std::size_t xsize, std::size_t ysize, int x, int y, StoreFlag storeflag, std::string floor)
+int DigCell(CMap& level, CellStore& cstore, std::size_t xsize, std::size_t ysize, int x, int y, StoreFlag storeflag, std::string floor,
+            const MayDig& may_dig = {})
 {
-    if (!InBord(xsize, ysize, x, y) || level.get(static_cast<std::size_t>(x), static_cast<std::size_t>(y)).isPassable()) {
+    if (!InBord(xsize, ysize, x, y) || level.get(static_cast<std::size_t>(x), static_cast<std::size_t>(y)).isPassable() ||
+            !Allowed(may_dig, x, y)) {
         return 0;
     }
 
@@ -594,7 +604,8 @@ int DigCell(CMap& level, CellStore& cstore, std::size_t xsize, std::size_t ysize
         int nx = x + Xoff[j];
         int ny = y + Yoff[j];
 
-        if (InBord(xsize, ysize, nx, ny) && !level.get(static_cast<std::size_t>(nx), static_cast<std::size_t>(ny)).isPassable()) {
+        if (InBord(xsize, ysize, nx, ny) && !level.get(static_cast<std::size_t>(nx), static_cast<std::size_t>(ny)).isPassable() &&
+                Allowed(may_dig, nx, ny)) {
             cstore.Store(static_cast<std::size_t>(nx), static_cast<std::size_t>(ny));
         }
     }
@@ -604,14 +615,14 @@ int DigCell(CMap& level, CellStore& cstore, std::size_t xsize, std::size_t ysize
 
 int DelveOn(CMap& level, CellStore& cstore, std::size_t xsize, std::size_t ysize,
             const std::array<int, 256>& digperm, int cellnum, PullFlag pullflag,
-            StoreFlag storeflag, std::string floor)
+            StoreFlag storeflag, std::string floor, const MayDig& may_dig = {})
 {
     int count = 0;
     int x, y;
 
     while (count < cellnum && cstore.Pull(x, y, pullflag)) {
         if (IsPermitted(level, digperm, xsize, ysize, x, y)) {
-            count += DigCell(level, cstore, xsize, ysize, x, y, storeflag, floor);
+            count += DigCell(level, cstore, xsize, ysize, x, y, storeflag, floor, may_dig);
         }
     }
 
@@ -619,7 +630,7 @@ int DelveOn(CMap& level, CellStore& cstore, std::size_t xsize, std::size_t ysize
 }
 
 int Cavern(CMap& level, int xorig, int yorig, const std::array<int, 256>& digperm,
-           int cellnum, PullFlag pullflag, StoreFlag storeflag, std::string floor)
+           int cellnum, PullFlag pullflag, StoreFlag storeflag, std::string floor, const MayDig& may_dig = {})
 {
     std::size_t xsize = level.getWidth();
     std::size_t ysize = level.getHeight();
@@ -634,19 +645,33 @@ int Cavern(CMap& level, int xorig, int yorig, const std::array<int, 256>& digper
     cstore.Init(8 * xsize * ysize);
 
     int count = 0;
-    count += DigCell(level, cstore, xsize, ysize, xorig, yorig, storeflag, floor);
+    count += DigCell(level, cstore, xsize, ysize, xorig, yorig, storeflag, floor, may_dig);
 
     for (int i = 0; i < 8; i++) {
         int x = xorig + Xoff[i];
         int y = yorig + Yoff[i];
 
         if (count < cellnum && ((seed >> i) & 0x1)) {
-            count += DigCell(level, cstore, xsize, ysize, x, y, storeflag, floor);
+            count += DigCell(level, cstore, xsize, ysize, x, y, storeflag, floor, may_dig);
+        }
+    }
+
+    // An origin open already - the end of a passage dug before - is
+    // delved on from: its neighbours that may be dug, in store
+    if (InBord(xsize, ysize, xorig, yorig) && level.get(static_cast<std::size_t>(xorig), static_cast<std::size_t>(yorig)).isPassable()) {
+        for (int i = 0; i < 8; i++) {
+            const int x = xorig + Xoff[i];
+            const int y = yorig + Yoff[i];
+
+            if (InBord(xsize, ysize, x, y) && !level.get(static_cast<std::size_t>(x), static_cast<std::size_t>(y)).isPassable() &&
+                    Allowed(may_dig, x, y)) {
+                cstore.Store(static_cast<std::size_t>(x), static_cast<std::size_t>(y));
+            }
         }
     }
 
     if (count < cellnum) {
-        count += DelveOn(level, cstore, xsize, ysize, digperm, cellnum - count, pullflag, storeflag, floor);
+        count += DelveOn(level, cstore, xsize, ysize, digperm, cellnum - count, pullflag, storeflag, floor, may_dig);
     }
 
     return count;
@@ -666,6 +691,40 @@ export {
         }
 
         return keys;
+    }
+
+    /**
+     * @brief Delves from a point of a map, only where a test allows: a mine's
+     * workings dug into its seam, from where a gallery reached it.
+     *
+     * Unlike CreateDelve(), the map is left as it is but for the cells dug,
+     * and the digging starts at @p origin rather than the middle. An origin
+     * that is open already - the end of a passage dug before - is delved on
+     * from; one that is closed is dug first, as CreateDelve() digs its seed.
+     * Only cells for which @p may_dig is true are dug, or even considered.
+     *
+     * @param level the map to dig in; what can be walked on counts as dug
+     * @param origin where to start
+     * @param digperm_name a preset table of how it digs (GetDelvePresets())
+     * @param cellnum how many cells to dig at most
+     * @param may_dig whether a cell may be dug; every cell if empty
+     * @param floor the type of tile dug cells become
+     * @return how many cells were dug: none for a table there is no preset of
+     */
+    int DelveFrom(CMap & level, Position origin, std::string_view digperm_name, int cellnum,
+                  const delve_detail::MayDig & may_dig = {}, std::string_view floor = "corridor")
+    {
+        const auto it = delve_detail::DigpermPresets.find(digperm_name);
+
+        if (level.getWidth() < 3 || level.getHeight() < 3 || cellnum <= 0 || it == delve_detail::DigpermPresets.end()) {
+            return 0;
+        }
+
+        std::array<int, 256> digperm{};
+        const delve_detail::digperm_config& config = it->second;
+        delve_detail::FillDigperm(digperm, config.ngb_min, config.ngb_max, config.conmil, config.desc);
+        return delve_detail::Cavern(level, static_cast<int>(origin.x), static_cast<int>(origin.y), digperm, cellnum,
+                                    config.pull_flag, config.store_flag, std::string(floor), may_dig);
     }
 
     void CreateDelve(CMap & level, std::string_view digperm_name = {}, int cellnum = 0,

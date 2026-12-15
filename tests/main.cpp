@@ -53,6 +53,7 @@ void TestScrollbarDrawing();
 void TestScrollbarInteraction();
 void TestScrollbarAttachment();
 void TestDigTunnel();
+void TestDelveFrom();
 
 int main(int argc, char* argv[])
 {
@@ -112,7 +113,8 @@ int main(int argc, char* argv[])
         {"ScrollbarDrawing", TestScrollbarDrawing},
         {"ScrollbarInteraction", TestScrollbarInteraction},
         {"ScrollbarAttachment", TestScrollbarAttachment},
-        {"DigTunnel", TestDigTunnel}
+        {"DigTunnel", TestDigTunnel},
+        {"DelveFrom", TestDelveFrom}
     };
     const std::vector<std::string_view> named(argv + 1, argv + argc);
 
