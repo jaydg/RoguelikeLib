@@ -12,6 +12,56 @@ import std;
 export namespace RL
 {
 
+/**
+ * @brief Digs a tunnel from one point towards another, as a random walk that
+ * never steps away from its goal: each step goes along x or along y, the more
+ * likely the further there is to go that way.
+ *
+ * The tunnel winds a little where a straight line would not, and is dug one
+ * cell after another, each beside the one before, across corners too. The
+ * point it starts from is not dug: it is where the tunnel leaves from.
+ *
+ * @param level the map to dig in
+ * @param from where the tunnel starts
+ * @param to where it leads
+ * @param tile the type of tile it is dug as
+ * @param stop called with each cell before it is dug: true ends the tunnel
+ *        there, undug; if empty, it goes all the way
+ */
+void DigTunnel(CMap &level, Position from, const Position& to, std::string_view tile = "corridor",
+               const std::function<bool(const Position&)>& stop = {})
+{
+    std::size_t diff_x = diff(from.x, to.x);
+    std::size_t diff_y = diff(from.y, to.y);
+
+    while (!(diff_x == 0 && diff_y == 0)) {
+        // move horizontally
+        if (RandomLowerThatLimit(diff_x, diff_x + diff_y)) {
+            diff_x--;
+
+            if (from.x > to.x) {
+                from.x--;
+            } else {
+                from.x++;
+            }
+        } else {
+            diff_y--;
+
+            if (from.y > to.y) {
+                from.y--;
+            } else {
+                from.y++;
+            }
+        }
+
+        if (stop && stop(from)) {
+            break;
+        }
+
+        level.SetCell(from.x, from.y, tile);
+    }
+}
+
 void CreateMines(CMap &level, int max_number_of_rooms = 10)
 {
     if (level.getWidth() == 0 || level.getHeight() == 0) {
@@ -58,43 +108,11 @@ void CreateMines(CMap &level, int max_number_of_rooms = 10)
                 p2.x = m->corner1.x + (m->corner2.x - m->corner1.x) / 2;
                 p2.y = m->corner1.y + (m->corner2.y - m->corner1.y) / 2;
 
-                // found the way to connect rooms
-                std::size_t diff_x = diff(p1.x, p2.x);
-                std::size_t diff_y = diff(p1.y, p2.y);
-
-                std::size_t x = p1.x;
-                std::size_t y = p1.y;
-
-                while (!(diff_x == 0 && diff_y == 0)) {
-                    // move horizontally
-                    if (RandomLowerThatLimit(diff_x, diff_x + diff_y)) {
-                        diff_x--;
-
-                        if (x > p2.x) {
-                            x--;
-                        } else {
-                            x++;
-                        }
-                    } else {
-                        diff_y--;
-
-                        if (y > p2.y) {
-                            y--;
-                        } else {
-                            y++;
-                        }
-                    }
-
-                    // Check what is on that position
-                    if (level.get(x, y).getType() == "room") {
-                        break;
-                    } else if (level.get(x, y).getType() == "corridor")
-                        if (CoinToss()) {
-                            break;
-                        }
-
-                    level.SetCell(x, y, "corridor");
-                }
+                // the tunnel ends where it comes into a room, or, as likely
+                // as not, where it meets another tunnel
+                DigTunnel(level, p1, p2, "corridor", [&level](const Position & at) {
+                    return level.get(at).getType() == "room" || (level.get(at).getType() == "corridor" && CoinToss());
+                });
             }
 
             // add to list of rooms
