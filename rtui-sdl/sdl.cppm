@@ -236,6 +236,9 @@ private:
     std::optional<SRect> layer_cells;
     std::function<void(SDL_Renderer*, const SDL_FRect&)> layer;
 
+    // What draws the pictures of windows' content, by their names
+    std::function<void(SDL_Renderer*, std::string_view, const SDL_FRect&)> pictures;
+
     std::deque<SKey> pending;
     std::optional<Position> mouse_cell;
     bool closed = false;
@@ -1213,6 +1216,15 @@ private:
                 }
 
                 line = area.draw ? std::max(line + 1, area.skip + area.rows) : line + total;
+            } else if (const auto* picture = std::get_if<SPicture>(&block)) {
+                // In the room left below, drawn by the program
+                const std::size_t rows_left = area.rows > line - std::min(line, area.skip) ? area.rows - (line - std::min(line, area.skip)) : 0;
+
+                if (const auto y = RowAt(area, line); y && pictures && rows_left > 0) {
+                    pictures(renderer, picture->name, {area.x, *y, area.width, static_cast<float>(rows_left * static_cast<std::size_t>(cell_height))});
+                }
+
+                line = area.draw ? std::max(line + 1, area.skip + area.rows) : line + 1;
             }
         }
 
@@ -1977,6 +1989,13 @@ public:
     {
         layer_cells = cells;
         layer = std::move(draw);
+    }
+
+    /// Draws the pictures in windows' content (SPicture) with `draw`: it is given the renderer,
+    /// the picture's name and the room it has in pixels, over the window's ground.
+    void SetPictures(std::function<void(SDL_Renderer*, std::string_view, const SDL_FRect&)> draw)
+    {
+        pictures = std::move(draw);
     }
 
     /// The cells drawn as glyphs again

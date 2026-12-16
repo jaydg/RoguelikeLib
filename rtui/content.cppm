@@ -188,7 +188,15 @@ struct SSplit {
 
 struct SScroll;
 
-using SBlock = std::variant<SParagraph, STable, SFlow, SRow, SInput, SList, SRule, SSplit, SScroll>;
+/// A picture the program draws itself, by its name, in the room left
+/// below what comes before it, where content is drawn in pixels (see
+/// CSdlConsole::SetPictures()). Where it is drawn in cells, the room is
+/// left empty.
+struct SPicture {
+    std::string name;
+};
+
+using SBlock = std::variant<SParagraph, STable, SFlow, SRow, SInput, SList, SRule, SSplit, SScroll, SPicture>;
 
 /// What a window shows, one block below another.
 using SContent = std::vector<SBlock>;
@@ -389,6 +397,8 @@ struct SHit {
             rows += most;
         } else if (const auto* scroll = std::get_if<SScroll>(&block)) {
             rows += MeasureCells(screen, scroll->content, width);
+        } else if (std::holds_alternative<SPicture>(block)) {
+            continue;
         } else {
             ++rows;
         }
@@ -419,8 +429,8 @@ struct SHit {
 
 /// Draws content into a rectangle of the screen, in cells, as far as it
 /// reaches: text from the top, a line to each row of it, cut off at the
-/// edges; a list, a rule upright, a split or a part that scrolls in the
-/// room left below it. Where its links and anchors were drawn is added to
+/// edges; a list, a rule upright, a split, a part that scrolls or a
+/// picture, left empty, in the room left below it. Where its links and anchors were drawn is added to
 /// `hits`, if given.
 void PaintCells(CScreen& screen, const SRect& area, const SContent& content, std::vector<SHit>* hits = nullptr)
 {
@@ -641,6 +651,8 @@ void PaintCells(CScreen& screen, const SRect& area, const SContent& content, std
                 }
             }
 
+            y = area.size.y;
+        } else if (std::holds_alternative<SPicture>(block)) {
             y = area.size.y;
         } else {
             for (const std::string& line : LayOutCells(screen, {block}, area.size.x)) {
