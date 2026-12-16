@@ -194,6 +194,10 @@ struct SScroll;
 /// left empty.
 struct SPicture {
     std::string name;
+    /// Drawn over the whole of the window within its frame rather than in
+    /// the room left, and the frame laid over it again, so that the frame
+    /// cuts it off: for a window that shows the picture alone
+    bool framed = false;
 };
 
 using SBlock = std::variant<SParagraph, STable, SFlow, SRow, SInput, SList, SRule, SSplit, SScroll, SPicture>;

@@ -238,6 +238,9 @@ private:
 
     // What draws the pictures of windows' content, by their names
     std::function<void(SDL_Renderer*, std::string_view, const SDL_FRect&)> pictures;
+    // Within the frame of the window whose content is being laid, for a
+    // framed picture (SPicture::framed)
+    std::optional<SDL_FRect> framing;
 
     std::deque<SKey> pending;
     std::optional<Position> mouse_cell;
@@ -1221,7 +1224,8 @@ private:
                 const std::size_t rows_left = area.rows > line - std::min(line, area.skip) ? area.rows - (line - std::min(line, area.skip)) : 0;
 
                 if (const auto y = RowAt(area, line); y && pictures && rows_left > 0) {
-                    pictures(renderer, picture->name, {area.x, *y, area.width, static_cast<float>(rows_left * static_cast<std::size_t>(cell_height))});
+                    pictures(renderer, picture->name, picture->framed && framing ? *framing :
+                             SDL_FRect{area.x, *y, area.width, static_cast<float>(rows_left * static_cast<std::size_t>(cell_height))});
                 }
 
                 line = area.draw ? std::max(line + 1, area.skip + area.rows) : line + 1;
@@ -1322,13 +1326,26 @@ private:
         }
     }
 
-    void DrawFrame(const SFrameLook& look)
+    // Within a window's frame: the whole of it but the row the frame's top
+    // edge runs through the middle of (DrawFrame())
+    [[nodiscard]] SDL_FRect WithinFrame(const SFrameLook& look)
+    {
+        const SDL_FRect rect = Px(look.frame);
+        const float top_inset = FrameArt(look.style) != nullptr ? std::min(rect.h, static_cast<float>(cell_height) * 0.25F) : 0.0F;
+        return {rect.x, rect.y + top_inset, rect.w, rect.h - top_inset};
+    }
+
+    // A window's frame, its title and buttons; `ground` false, without the
+    // ground under it, to lay it again over what fills it
+    void DrawFrame(const SFrameLook& look, bool ground = true)
     {
         const SDL_FRect rect = Px(look.frame);
         const SFrameArt* frame = FrameArt(look.style);
 
         // The ground: the map under it dimmed, as it shows through
-        DrawGround(look.frame);
+        if (ground) {
+            DrawGround(look.frame);
+        }
 
         if (frame != nullptr) {
             // The title and close button occupy the first row. Run the top
@@ -1343,7 +1360,9 @@ private:
 
         // The title on its plate, in the middle of the top, or after the
         // corner on the edge
-        if (frame != nullptr && Image(frame->plate) != nullptr) {
+        if (look.title.empty()) {
+            // a window without a title has no plate for it
+        } else if (frame != nullptr && Image(frame->plate) != nullptr) {
             const float ends = frame->plate_ends * frame->scale;
             const SDL_FRect plate{rect.x + (rect.w - wide - 2 * ends) / 2, rect.y - row * 0.25F, wide + 2 * ends, row * 1.5F};
             Piece({frame->plate, frame->plate_ends}, plate);
@@ -1454,6 +1473,8 @@ private:
     private:
         CSdlConsole& console;
         std::vector<std::function<void()>> drawing;
+        // The frame of the window last framed, whose inside comes next
+        std::optional<SFrameLook> framed;
 
     public:
         explicit CPixelPainter(CSdlConsole& a_console) : console(a_console) {}
@@ -1463,6 +1484,7 @@ private:
 
         void Frame(const SFrameLook& look) override
         {
+            framed = look;
             drawing.emplace_back([this, look] {
                 console.DrawFrame(look);
             });
@@ -1471,11 +1493,28 @@ private:
         void Inside(CWindow& window, const SRect& inside) override
         {
             window.Prepare(inside);
-            drawing.emplace_back([this, &window, content = window.Shown(), inside] {
+            const SContent content = window.Shown();
+            // a picture that fills the window, the frame laid over it again
+            const bool fills = framed && std::ranges::any_of(content, [](const SBlock & block) {
+                const auto* picture = std::get_if<SPicture>(&block);
+                return picture != nullptr && picture->framed;
+            });
+            drawing.emplace_back([this, &window, content, inside, look = fills ? framed : std::nullopt] {
                 window.hits.clear();
                 const SDL_FRect at = console.Px(inside);
+
+                if (look) {
+                    console.framing = console.WithinFrame(*look);
+                }
+
                 console.Lay(content, {at.x, at.w, inside.corner.y, inside.size.y, 0, true}, &window.hits);
+                console.framing.reset();
+
+                if (look) {
+                    console.DrawFrame(*look, false);
+                }
             });
+            framed.reset();
         }
 
         void ScrollBar(const SScrollLook& bar) override
