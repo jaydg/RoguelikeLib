@@ -406,3 +406,49 @@ void TestFaintGround()
     const RL::SCell faint = drawn(16);
     Check(faint.glyph == U'T' && faint.rgb == RL::Dim(0xC0C0C0, 16), "made faint, the map shows through, dimmed");
 }
+
+void TestAttachedWindows()
+{
+    using RL::EDock;
+    using RL::EMouseAction;
+
+    RL::CWindowManager manager;
+    CTestWindow talk("Talk", Rect(30, 3, 40, 12), U't');
+    CTestWindow picture("Picture", Rect(0, 0, 10, 5), U'p');
+    CTestWindow other("Other", Rect(0, 10, 20, 6), U'o');
+    const RL::SRect area = Rect(0, 0, 80, 24);
+
+    // Beside the other on the side asked for, at its top, as large as asked
+    manager.Open(talk);
+    manager.Attach(picture, talk, EDock::Left, RL::Size(12, 8));
+    manager.Open(picture);
+    static_cast<void>(manager.Layout(area));
+    Check(picture.getFrame() == Rect(18, 3, 12, 8), "an attached window is laid out beside the other, on its left");
+    Check(manager.getFocused() == &talk, "opened, it leaves the keys with the other");
+
+    // It follows the other as that is moved
+    DragFromTo(manager, 40, 3, 20, 5);
+    static_cast<void>(manager.Layout(area));
+    Check(talk.getFrame() == Rect(10, 5, 40, 12) && picture.getFrame() == Rect(50, 5, 12, 8),
+          "it follows the other; with no room on its left, it goes to the right");
+
+    // A press on it raises the other, with it just under it
+    manager.Open(other);
+    manager.HandleMouse(Mouse(EMouseAction::Press, 55, 7));
+    manager.HandleMouse(Mouse(EMouseAction::Release, 55, 7));
+    static_cast<void>(manager.Layout(area));
+    Check(manager.Top() == &talk && picture.getFrame() == Rect(50, 5, 12, 8),
+          "a press on it raises the other, and does not move it");
+
+    // Raising the other brings it along over the third
+    manager.Raise(other);
+    manager.Raise(talk);
+    RL::CScreen screen(RL::Size(80, 24));
+    manager.Draw(screen);
+    Check(screen.At(55, 8).glyph == U'p', "raised with the other, it is drawn over the rest");
+
+    // With the other closed, it is not shown
+    manager.Close(talk);
+    static_cast<void>(manager.Layout(area));
+    Check(picture.getFrame().size.x == 0, "with the other closed, it is not laid out");
+}

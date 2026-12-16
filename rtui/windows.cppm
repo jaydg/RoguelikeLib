@@ -166,6 +166,13 @@ private:
     // Where it was laid out last; empty when there was no room for it
     SRect frame;
 
+    // The window it is attached to, if any: laid out beside it, on the
+    // side given, so large, as long as both are open; it follows the other
+    // as that moves, and a press on it raises the other
+    CWindow* host = nullptr;
+    EDock host_side = EDock::Left;
+    Size host_size;
+
     // How large it was before a double-click on its title made it larger
     // or smaller, to go back to with the next: floating, or docked
     std::optional<SRect> restore_floating;
@@ -1167,9 +1174,40 @@ private:
         return twice;
     }
 
+    // Where a window attached to another is laid out: beside it, on its
+    // side if there is room, else on the other; nowhere if the other is not
+    // open or not shown
+    [[nodiscard]] SRect Beside(const CWindow& window) const
+    {
+        const CWindow& to = *window.host;
+        const SRect& at = to.frame;
+
+        if (!IsOpen(to) || at.size.x == 0 || at.size.y == 0) {
+            return {at.corner, Size(0, 0)};
+        }
+
+        const bool across = window.host_side == EDock::Left || window.host_side == EDock::Right;
+        const std::size_t wide = across ? window.host_size.x : std::min(window.host_size.x, at.size.x);
+        const std::size_t high = across ? std::min(window.host_size.y, at.size.y) : window.host_size.y;
+        const bool before_fits = across ? at.corner.x >= area.corner.x + wide : at.corner.y >= area.corner.y + high;
+        const bool after_fits = across ? at.Right() + wide <= area.Right() : at.Bottom() + high <= area.Bottom();
+        const bool before = window.host_side == EDock::Left || window.host_side == EDock::Top ? before_fits || !after_fits : !after_fits && before_fits;
+
+        if (across) {
+            return {Position(before ? at.corner.x - std::min(wide, at.corner.x) : at.Right(), at.corner.y), Size(wide, high)};
+        }
+
+        return {Position(at.corner.x, before ? at.corner.y - std::min(high, at.corner.y) : at.Bottom()), Size(wide, high)};
+    }
+
     void Press(CWindow& window, const SMouse& mouse, std::optional<std::chrono::steady_clock::time_point> now)
     {
         Raise(window);
+
+        // An attached window is moved and sized with the one it is attached to
+        if (window.host != nullptr) {
+            return;
+        }
 
         const SRect& frame = window.frame;
         const Position pos = mouse.position;
@@ -1503,11 +1541,54 @@ public:
         return std::ranges::find(windows, &window) != windows.end();
     }
 
-    // Brings a window to the top, opening it if it is closed
+    // Brings a window to the top, opening it if it is closed; with it the
+    // windows attached to it, just under it. A window attached to another
+    // raises that one, if it is open, so that the other keeps the keys.
     void Raise(CWindow& window)
     {
+        if (window.host != nullptr && IsOpen(*window.host)) {
+            if (!IsOpen(window)) {
+                windows.push_back(&window);
+            }
+
+            Raise(*window.host);
+            return;
+        }
+
         std::erase(windows, &window);
+        std::vector<CWindow*> attached;
+
+        for (CWindow* other : windows) {
+            if (other->host == &window) {
+                attached.push_back(other);
+            }
+        }
+
+        for (CWindow* other : attached) {
+            std::erase(windows, other);
+            windows.push_back(other);
+        }
+
         windows.push_back(&window);
+    }
+
+    // Attaches a window to another, beside it on the side given, left or
+    // right - on the other side where there is no room -, top or bottom:
+    // `size` wide and high, frame included, no longer or higher than the
+    // other along their common side. It is laid out there as long as both
+    // are open, and a press on it raises the other.
+    void Attach(CWindow& window, CWindow& to, EDock side, Size size)
+    {
+        window.dock = EDock::None;
+        window.host = &to;
+        window.host_side = side;
+        window.host_size = Size(std::max(size.x, window.min_size.x), std::max(size.y, window.min_size.y));
+    }
+
+    // The window floats on its own again
+    void Detach(CWindow& window)
+    {
+        window.host = nullptr;
     }
 
     // The window on top, if any is open
@@ -1619,6 +1700,10 @@ public:
         std::vector<CWindow*> laid;
 
         for (CWindow* window : InDrawingOrder()) {
+            if (window->host != nullptr) {
+                continue;
+            }
+
             if (window->dock == EDock::None) {
                 window->frame = Clamp(window->floating, window->min_size);
                 continue;
@@ -1708,6 +1793,13 @@ public:
 
             for (CWindow* member : slot) {
                 member->frame = frame;
+            }
+        }
+
+        // The windows attached to others, beside them, once these are laid out
+        for (CWindow* window : windows) {
+            if (window->host != nullptr) {
+                window->frame = Beside(*window);
             }
         }
 
