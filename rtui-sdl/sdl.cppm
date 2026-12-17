@@ -231,6 +231,11 @@ private:
     // Runs of text rendered white, in regular and bold, by their text
     std::unordered_map<std::string, SDL_Texture*> runs;
 
+    // The glows about runs of text, by the same keys (Glow()); and whether
+    // text is laid with them now, a caption over what is drawn
+    std::unordered_map<std::string, SDL_Texture*> glows;
+    bool glowing = false;
+
     // A layer the program draws itself, under an area of cells, in place
     // of their glyphs: a map drawn in pictures rather than in characters
     std::optional<SRect> layer_cells;
@@ -750,6 +755,107 @@ private:
         return texture;
     }
 
+    // How far a glow about text reaches beyond its letters, in pixels
+    [[nodiscard]] int GlowReach() const
+    {
+        return std::max(2, cell_height / 5);
+    }
+
+    // A dark glow about a run of text, to keep it readable over whatever is
+    // under it: its letters blurred, darker the nearer them, as far as
+    // GlowReach() beyond them on every side
+    SDL_Texture* Glow(std::string_view text, bool bold)
+    {
+        std::string key = (bold ? "b" : "r") + std::string(text);
+
+        if (const auto found = glows.find(key); found != glows.end()) {
+            return found->second;
+        }
+
+        if (glows.size() > 1000) {
+            for (SDL_Texture* texture : glows | std::views::values) {
+                if (texture != nullptr) {
+                    SDL_DestroyTexture(texture);
+                }
+            }
+
+            glows.clear();
+        }
+
+        SDL_Texture* texture = nullptr;
+        TTF_Font* font = bold && ui_bold != nullptr ? ui_bold : ui;
+        SDL_Surface* letters = TTF_RenderText_Blended(font, text.data(), text.size(), SDL_Color{255, 255, 255, 255});
+        SDL_Surface* rgba = letters != nullptr ? SDL_ConvertSurface(letters, SDL_PIXELFORMAT_RGBA32) : nullptr;
+
+        if (rgba != nullptr) {
+            const int reach = GlowReach();
+            const int w = rgba->w + 2 * reach;
+            const int h = rgba->h + 2 * reach;
+            std::vector<float> alpha(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0.0F);
+
+            for (int y = 0; y < rgba->h; ++y) {
+                const auto* row = static_cast<const Uint8*>(rgba->pixels) + static_cast<std::ptrdiff_t>(y) * rgba->pitch;
+
+                for (int x = 0; x < rgba->w; ++x) {
+                    alpha[static_cast<std::size_t>(y + reach) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x + reach)] =
+                        static_cast<float>(row[x * 4 + 3]) / 255.0F;
+                }
+            }
+
+            // a box blur across and down, twice, as near a bell as it needs
+            const int r = std::max(1, reach / 2);
+            std::vector<float> blurred(alpha.size());
+            const auto blur = [&](int count, int lines, int step_along, int step_line) {
+                for (int line = 0; line < lines; ++line) {
+                    float sum = 0;
+                    const auto at = [&](int i) {
+                        return alpha[static_cast<std::size_t>(line * step_line + i * step_along)];
+                    };
+
+                    for (int i = -r; i <= r; ++i) {
+                        sum += i >= 0 && i < count ? at(i) : 0.0F;
+                    }
+
+                    for (int i = 0; i < count; ++i) {
+                        blurred[static_cast<std::size_t>(line * step_line + i * step_along)] = sum / static_cast<float>(2 * r + 1);
+                        sum += (i + r + 1 < count ? at(i + r + 1) : 0.0F) - (i - r >= 0 ? at(i - r) : 0.0F);
+                    }
+                }
+
+                alpha.swap(blurred);
+            };
+
+            for (int pass = 0; pass < 2; ++pass) {
+                blur(w, h, 1, w);
+                blur(h, w, w, 1);
+            }
+
+            if (SDL_Surface* glow = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32)) {
+                for (int y = 0; y < h; ++y) {
+                    auto* row = static_cast<Uint8*>(glow->pixels) + static_cast<std::ptrdiff_t>(y) * glow->pitch;
+
+                    for (int x = 0; x < w; ++x) {
+                        const float a = std::min(1.0F, 3.5F * alpha[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)]);
+                        row[x * 4] = row[x * 4 + 1] = row[x * 4 + 2] = 0;
+                        row[x * 4 + 3] = static_cast<Uint8>(a * 255.0F);
+                    }
+                }
+
+                texture = SDL_CreateTextureFromSurface(renderer, glow);
+                SDL_DestroySurface(glow);
+            }
+
+            SDL_DestroySurface(rgba);
+        }
+
+        if (letters != nullptr) {
+            SDL_DestroySurface(letters);
+        }
+
+        glows.emplace(std::move(key), texture);
+        return texture;
+    }
+
     // How wide text with markup is in the windows' font
     [[nodiscard]] float Measure(std::string_view markup, bool bold = false)
     {
@@ -768,7 +874,10 @@ private:
     // Text with markup on a row, from a pixel on, cut off at a width
     void Text(float x, float row_y, std::string_view markup, float width, bool bold = false, Uint8 alpha = 255)
     {
-        const SDL_Rect clip{static_cast<int>(x), static_cast<int>(row_y), static_cast<int>(std::max(0.0F, width)) + 1, cell_height + 1};
+        // a glow reaches beyond the row
+        const int reach = glowing ? GlowReach() : 0;
+        const SDL_Rect clip{static_cast<int>(x) - reach, static_cast<int>(row_y) - reach, static_cast<int>(std::max(0.0F, width)) + 1 + 2 * reach,
+                            cell_height + 1 + 2 * reach};
         SDL_SetRenderClipRect(renderer, &clip);
 
         last.ForEachRun(markup, last.getTextColour(), [&](std::string_view text, std::uint32_t colour) {
@@ -782,11 +891,19 @@ private:
             const SDL_FRect at{x, row_y + (static_cast<float>(cell_height) - size.y) / 2, size.x, size.y};
 
             // A faint dark edge first, below and to the right, which keeps
-            // it apart from what shows through under it
-            const SDL_FRect edge{at.x + 1, at.y + 1, at.w, at.h};
-            SDL_SetTextureColorMod(texture, 0, 0, 0);
-            SDL_SetTextureAlphaMod(texture, static_cast<Uint8>(alpha * 3 / 5));
-            SDL_RenderTexture(renderer, texture, nullptr, &edge);
+            // it apart from what shows through under it; or in a caption,
+            // a dark glow all about it
+            if (SDL_Texture* glow = glowing ? Glow(text, bold) : nullptr) {
+                const SDL_FPoint around = SizeOf(glow);
+                const SDL_FRect about{at.x - static_cast<float>(reach), at.y - static_cast<float>(reach), around.x, around.y};
+                SDL_SetTextureAlphaMod(glow, alpha);
+                SDL_RenderTexture(renderer, glow, nullptr, &about);
+            } else {
+                const SDL_FRect edge{at.x + 1, at.y + 1, at.w, at.h};
+                SDL_SetTextureColorMod(texture, 0, 0, 0);
+                SDL_SetTextureAlphaMod(texture, static_cast<Uint8>(alpha * 3 / 5));
+                SDL_RenderTexture(renderer, texture, nullptr, &edge);
+            }
 
             SDL_SetTextureColorMod(texture, static_cast<Uint8>(colour >> 16), static_cast<Uint8>(colour >> 8), static_cast<Uint8>(colour));
             SDL_SetTextureAlphaMod(texture, alpha);
@@ -1466,6 +1583,16 @@ private:
         Lay(content, {at.x, at.w, inner.corner.y, inner.size.y, 0, true}, nullptr);
     }
 
+    // Text laid in a box over what is drawn, without a panel, each run of
+    // it in a dark glow (CPainter::Caption())
+    void DrawCaption(const SRect& box, const SContent& content)
+    {
+        const SDL_FRect at = Px(box);
+        glowing = true;
+        Lay(content, {at.x, at.w, box.corner.y, box.size.y, 0, true}, nullptr);
+        glowing = false;
+    }
+
     // What the windows' painter was asked to draw, kept until the grid is
     // drawn
     class CPixelPainter final : public CPainter
@@ -1528,6 +1655,13 @@ private:
         {
             drawing.emplace_back([this, popup, content] {
                 console.DrawPopup(popup, content);
+            });
+        }
+
+        void Caption(const SRect& box, const SContent& content) override
+        {
+            drawing.emplace_back([this, box, content] {
+                console.DrawCaption(box, content);
             });
         }
 
@@ -1867,6 +2001,14 @@ private:
         }
 
         runs.clear();
+
+        for (SDL_Texture* texture : glows | std::views::values) {
+            if (texture != nullptr) {
+                SDL_DestroyTexture(texture);
+            }
+        }
+
+        glows.clear();
 
         if (canvas != nullptr) {
             SDL_DestroyTexture(canvas);

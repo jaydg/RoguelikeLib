@@ -413,6 +413,11 @@ public:
     virtual void ScrollBar(const SScrollLook& bar) = 0;
 
     virtual void Popup(const SPopupLook& popup, const SContent& content) = 0;
+
+    // Text laid over what is drawn, in a box, without a frame or a ground
+    // of its own: kept readable by what the painter puts about its letters,
+    // such as a message over a map
+    virtual void Caption(const SRect& box, const SContent& content) = 0;
 };
 
 // The painter of a screen of cells: frames of lines, in the colours of a
@@ -600,6 +605,15 @@ public:
 
         screen.setClip(inner);
         PaintCells(screen, inner, content);
+        screen.resetClip();
+    }
+
+    // The rows the text takes cleared, then the text in them
+    void Caption(const SRect& box, const SContent& content) override
+    {
+        Clear(box);
+        screen.setClip(box);
+        PaintCells(screen, box, content);
         screen.resetClip();
     }
 };
