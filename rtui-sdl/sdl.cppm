@@ -2217,6 +2217,28 @@ public:
         SDL_SetRenderClipRect(renderer, clipping ? &clipped : nullptr);
     }
 
+    /// A name written on a map, drawn while the layer under the cells is
+    /// (SetLayer()) or a picture (SetPictures()): one line, centred on the
+    /// point (`x`, `y`) of the window's pixels, in the windows' font and a
+    /// dark glow, kept within `within`.
+    void Label(float x, float y, std::string_view markup, const SDL_FRect& within)
+    {
+        if (ui == nullptr || markup.empty()) {
+            return;
+        }
+
+        const float wide = Measure(markup);
+        const auto line_height = static_cast<float>(cell_height);
+        const float left = std::max(within.x, std::min(x - wide / 2, within.x + within.w - wide));
+        const float top = std::max(within.y, std::min(y - line_height / 2, within.y + within.h - line_height));
+        SDL_Rect clipped{};
+        const bool clipping = SDL_RenderClipEnabled(renderer) && SDL_GetRenderClipRect(renderer, &clipped);
+        glowing = true;
+        Text(left, top, markup, wide + 1);
+        glowing = false;
+        SDL_SetRenderClipRect(renderer, clipping ? &clipped : nullptr);
+    }
+
     /// The cells drawn as glyphs again
     void ClearLayer()
     {
