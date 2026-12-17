@@ -1852,9 +1852,20 @@ private:
 
             mouse_cell = cell;
             const EMouseButton held = HeldButton(event.motion.state);
-            pending.push_back({.type = EKey::Mouse,
-                               .mouse = Mouse(held == EMouseButton::None ? EMouseAction::Move : EMouseAction::Drag, held,
-                                              event.motion.x, event.motion.y)});
+            const SKey moved{.type = EKey::Mouse,
+                             .mouse = Mouse(held == EMouseButton::None ? EMouseAction::Move : EMouseAction::Drag, held,
+                                            event.motion.x, event.motion.y)};
+
+            // Moves one after another are one move, to where the mouse
+            // came last: a program that draws a frame for each is not
+            // left behind by a mouse swept across many cells
+            if (!pending.empty() && pending.back().type == EKey::Mouse && pending.back().mouse.action == moved.mouse.action &&
+                    pending.back().mouse.button == moved.mouse.button) {
+                pending.back() = moved;
+            } else {
+                pending.push_back(moved);
+            }
+
             break;
         }
 
@@ -2090,7 +2101,8 @@ public:
         for (;;) {
             SDL_Event event;
 
-            while (pending.empty() && !closed && SDL_PollEvent(&event)) {
+            // all that waits, for moves in a row to be taken as one
+            while (!closed && SDL_PollEvent(&event)) {
                 Take(event);
             }
 
