@@ -1026,7 +1026,9 @@ private:
                     }
                 }
 
-                for (const auto& row : table->rows) {
+                for (std::size_t index = 0; index < table->rows.size(); ++index) {
+                    const auto& row = table->rows[index];
+                    const std::optional<std::string> link = index < table->links.size() ? table->links[index] : std::nullopt;
                     float x = area.x;
                     const auto top = RowAt(area, line);
 
@@ -1052,9 +1054,11 @@ private:
                         wrapped.emplace_back();
                     }
 
+                    // a row clicked the whole width, each line of it
                     for (const std::string& part : wrapped) {
                         if (const auto y = RowAt(area, line)) {
                             Text(end.right && wrapped.size() == 1 ? area.x + area.width - Measure(part) : x, *y, part, area.x + area.width - x);
+                            Hit(hits, {area.x, *y, area.width, static_cast<float>(cell_height)}, link, std::nullopt);
                         }
 
                         ++line;

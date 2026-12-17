@@ -42,10 +42,12 @@ struct SColumn {
 
 /// Rows of text in columns. The last column takes what room is left and
 /// wraps its text in it; the rows of its other columns stand by the first
-/// line of it.
+/// line of it. What clicking a row stands for, a link, row by row: a row
+/// past the end of them, or with none, stands for nothing.
 struct STable {
     std::vector<SColumn> columns;
     std::vector<std::vector<std::string>> rows;
+    std::vector<std::optional<std::string>> links = {};
 };
 
 /// A list to choose from, which keeps what is selected and how far it is
@@ -658,6 +660,26 @@ void PaintCells(CScreen& screen, const SRect& area, const SContent& content, std
             y = area.size.y;
         } else if (std::holds_alternative<SPicture>(block)) {
             y = area.size.y;
+        } else if (const auto* table = std::get_if<STable>(&block); table != nullptr && !table->links.empty()) {
+            // A table whose rows are clicked, row by row, to know where each
+            // was put: its columns are as wide alone as with the others
+            for (std::size_t index = 0; index < table->rows.size() && y < area.size.y; ++index) {
+                const std::size_t top = y;
+
+                for (const std::string& line : LayOutCells(screen, {STable{table->columns, {table->rows[index]}, {}}}, area.size.x)) {
+                    if (y >= area.size.y) {
+                        break;
+                    }
+
+                    screen.Print(area.corner.x, area.corner.y + y, line, 0, screen.getTextColour(), false, false, area.size.x);
+                    ++y;
+                }
+
+                if (hits != nullptr && index < table->links.size() && table->links[index] && y > top) {
+                    hits->push_back({{Position(area.corner.x, area.corner.y + top), Size(area.size.x, y - top)}, table->links[index],
+                                     std::nullopt, std::nullopt});
+                }
+            }
         } else {
             for (const std::string& line : LayOutCells(screen, {block}, area.size.x)) {
                 if (y >= area.size.y) {

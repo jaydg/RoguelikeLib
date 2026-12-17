@@ -101,6 +101,24 @@ void TestContent()
         Check(hits.size() == 1 && hits[0].area.size == RL::Size(8, 1), "a highlighted row is a link the whole width");
     }
 
+    // A table's rows as links, each where it was put, the lines its last
+    // column wraps in included; drawn as the table is without them
+    {
+        RL::CScreen linked(RL::Size(8, 4));
+        RL::CScreen plain(RL::Size(8, 4));
+        const RL::STable table{.columns = {{.cells = 2}, {}}, .rows = {{"a", "bc"}, {"d", "ef gh"}, {"i", "j"}},
+                               .links = {"one", std::nullopt, "three"}};
+        std::vector<RL::SHit> hits;
+        RL::PaintCells(linked, {RL::Position(0, 0), RL::Size(5, 4)}, {table}, &hits);
+        RL::PaintCells(plain, {RL::Position(0, 0), RL::Size(5, 4)}, {RL::STable{.columns = table.columns, .rows = table.rows}});
+        Check(RL::tests::Row(linked, 1) == U"d ef    " && RL::tests::Row(linked, 2) == U"  gh    " &&
+              std::ranges::all_of(std::views::iota(std::size_t{0}, std::size_t{4}), [&](std::size_t row) {
+                  return RL::tests::Row(linked, row) == RL::tests::Row(plain, row);
+              }), "a table with links is drawn as one without");
+        Check(hits.size() == 2 && hits[0].link == "one" && hits[0].area == RL::SRect{RL::Position(0, 0), RL::Size(5, 1)} &&
+              hits[1].link == "three" && hits[1].area.corner == RL::Position(0, 3), "a table's rows are links where they were put");
+    }
+
     // A part that scrolls: following its last row, back when scrolled, and
     // to an anchor asked for; its hits only where they show
     {
