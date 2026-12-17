@@ -4,7 +4,7 @@
  *
  * Provides algorithms to detect disconnected components across a @ref RL::CMap and carve
  * minimal-cost pathways through obstacles (e.g. chopping trees, bridging streams, or digging walls)
- * to guarantee that all playable areas are interconnected.
+ * where the caller permits those changes.
  */
 
 module;
@@ -196,16 +196,16 @@ struct SReachability {
 };
 
 /**
- * @brief Connects all isolated map regions to the largest component via minimum-cost pathways.
+ * @brief Joins isolated regions to the largest component where the opening rules permit a route.
  *
- * Discovers all disjoint walkable regions via @ref FindRegions and connects each isolated
- * pocket to the primary (largest) region by carving through intervening obstacles. Only obstacle
- * types explicitly listed in @p openings will ever be modified; any unlisted impassable terrain
- * remains untouched.
+ * Finds walkable regions with @ref FindRegions and carves routes through obstacles
+ * permitted by @p openings. Regions without a permitted route remain isolated and
+ * are counted in @ref SReachability::regions_unreachable.
  *
  * Algorithm behavior:
- * - **Deterministic Dijkstra:** Uses a multi-source shortest-path search prioritized by cumulative
- *   opening costs. Identical maps and rules always yield identical results without PRNG jitter.
+ * - **Route selection:** Uses a deterministic multi-source shortest-path search
+ *   prioritized by cumulative opening cost. Applying a route through @ref CMap::SetCell
+ *   uses the current random stream for the replacement tiles’ colour variation.
  * - **Size-Ordered Joining:** Attempts to join larger regions first. Connecting a large region
  *   often creates corridors that serendipitously bridge smaller neighboring regions along the way.
  * - **Minimal Invasiveness:** Only modifies the exact tiles along the optimal path, updating them
@@ -214,11 +214,12 @@ struct SReachability {
  *   iterations, maintaining high performance even with dozens of disconnected pockets.
  *
  * @param map Map to analyze and modify in-place.
- * @param openings Span of @ref SOpening rules defining permissible tile transformations and costs.
+ * @param openings Span of @ref SOpening rules. Use registered, passable replacement types.
  * @param neighbors Adjacency mode (@ref Neighbors::All8 or @ref Neighbors::Cardinal4).
  * @return @ref SReachability summary detailing modified tiles and connection metrics.
  *
- * @throws std::invalid_argument If any @ref SOpening has a cost < 1.
+ * @throws std::invalid_argument If an opening has a cost below 1 or a replacement
+ *         tile type used while carving is unregistered.
  *
  * @code{.cpp}
  * constexpr std::array<RL::SOpening, 3> forest_openings = {{

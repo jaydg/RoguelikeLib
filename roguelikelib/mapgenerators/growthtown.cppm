@@ -37,9 +37,19 @@ void TownRoad(CMap& map, Position from, Position to, int radius = 0)
 }
 } // namespace
 
-// Replaces the map with a walled market town surrounded by a configurable biome.
-// Returns at most the requested number of buildings, with inclusive wall corners
-// and street-facing doors.
+/**
+ * @brief Fills a map with a walled market town and applies a biome outside the walls.
+ *
+ * Nonempty maps with either dimension below 19 receive simple crossing paths.
+ * Empty maps return immediately. Both cases produce zero buildings and gates.
+ *
+ * @param[in,out] map Destination map, overwritten by the generator.
+ * @param surrounding_biome Terrain applied outside the town on a full-size map.
+ * @param number_of_buildings Maximum number of buildings to place. The layout may fit fewer.
+ * @param[out] town_gates Optional vector, cleared before use and filled with map-local
+ *                        corridor positions at the rampart openings.
+ * @return Buildings with inclusive wall corners and street-facing doors.
+ */
 export std::vector<SBuilding> CreateGrowthTown(CMap& map, const TerrainBiome& surrounding_biome,
                                               std::size_t number_of_buildings = 80,
                                               std::vector<Position>* town_gates = nullptr)
@@ -529,8 +539,15 @@ export std::vector<SBuilding> CreateGrowthTown(CMap& map, const TerrainBiome& su
     return buildings;
 }
 
-// Replaces the map with a walled market town surrounded by grass.
-// Returns at most the requested number of buildings.
+/**
+ * @brief Fills a map with a walled market town surrounded by grass.
+ * @param[in,out] map Destination map, overwritten by the generator. Nonempty maps
+ *                    with either dimension below 19 receive simple crossing paths.
+ * @param number_of_buildings Maximum number of buildings to place.
+ * @param[out] town_gates Optional vector, cleared before use and filled with map-local
+ *                        corridor positions at the rampart openings.
+ * @return Buildings with inclusive wall corners and street-facing doors.
+ */
 export inline std::vector<SBuilding> CreateGrowthTown(CMap& map, std::size_t number_of_buildings = 80,
                                                      std::vector<Position>* town_gates = nullptr)
 {

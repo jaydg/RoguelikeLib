@@ -30,22 +30,19 @@ struct SStepCost {
 /**
  * @brief Multi-source shortest distance map and flow field over a 2D map.
  *
- * Computes the minimum cumulative movement cost from every passable cell on the map
- * to the nearest target goal. Once calculated, a distance map can steer any number
- * of autonomous actors (monsters chasing the player, villagers returning to town,
- * scent trails) toward those goals in @f$O(1)@f$ query time per step without running
- * separate path searches for each entity.
+ * Measures the minimum cumulative movement cost to the nearest goal for each
+ * settled cell. A complete distance map can steer many actors toward those
+ * goals with a constant-time neighbor query per step.
  *
  * Key features:
  * - **Multi-Source Propagation:** Computes distance to the closest of any number of simultaneous goals.
- * - **Monotonic BFS Fast-Path:** Automatically uses an allocation-free monotonic FIFO queue (@f$O(V + E)@f$)
- *   when edge costs are uniform (cost = 1), achieving up to 3.4x speedups over general heaps.
- * - **Dijkstra Priority Queue:** Seamlessly falls back to priority-queue relaxation when differential
- *   terrain costs are configured.
- * - **Unified Memory Layout:** Merges cumulative distance and tile step cost into a single contiguous
- *   grid matrix (`SCell`) for optimal CPU L1 cache locality.
- * - **Flow Field Traversal:** Provides @ref NextStep to find the optimal neighbor cell leading toward
- *   the goal in a few nanoseconds.
+ * - **Complete searches:** Use a vector-backed FIFO for unit costs and Dial’s bucket
+ *   queue for weighted terrain. The bucket count is one greater than the largest
+ *   configured cost for a registered tile type, with a minimum step cost of 1.
+ * - **Targeted searches:** With in-bounds `until` positions, use A* and stop when
+ *   their distances are settled.
+ * - **Flow Field Traversal:** Stores each cell’s cumulative distance and step cost
+ *   together. @ref NextStep examines adjacent cells to choose a step toward a goal.
  * - **Search Horizon Bounding:** Supports capping the maximum measured distance via @p max_distance,
  *   pruning unneeded regions early.
  *
@@ -441,10 +438,13 @@ public:
     }
 
     /**
-     * @brief Retrieves the minimum cumulative cost to reach the nearest goal from @p pos.
+     * @brief Retrieves the recorded cumulative cost from @p pos to a goal.
+     *
+     * If the search stopped at its `until` positions, distances elsewhere can be
+     * provisional or unmeasured.
      *
      * @param pos Map coordinate to query.
-     * @return Path distance cost, or @ref unreachable if unreachable or out of map bounds.
+     * @return Recorded cost, or @ref unreachable if no cost was recorded or @p pos is out of bounds.
      */
     [[nodiscard]] int Distance(const Position& pos) const
     {
@@ -452,10 +452,12 @@ public:
     }
 
     /**
-     * @brief Checks if a path exists from @p pos to any goal within the search limit.
+     * @brief Checks whether the search recorded a finite distance for @p pos.
+     *
+     * An early-stopped search can leave reachable cells unmeasured.
      *
      * @param pos Map coordinate to query.
-     * @return True if reachable (distance != @ref unreachable).
+     * @return True if @ref Distance for @p pos differs from @ref unreachable.
      */
     [[nodiscard]] bool Reachable(const Position& pos) const
     {
@@ -466,10 +468,12 @@ public:
      * @brief Determines the optimal neighboring tile to step onto toward the nearest goal.
      *
      * Evaluates all valid adjacent cells according to @ref Neighbors mode and returns the
-     * neighbor that minimizes total remaining cost (`distance + step_cost`).
+     * neighbor that minimizes total recorded cost (`distance + step_cost`). A search
+     * stopped early can lack distances needed to choose the optimal next step.
      *
      * @param from Current actor position.
-     * @return Coordinate of the next step, or `std::nullopt` if already at a goal or no goal is reachable.
+     * @return Coordinate of the next step, or `std::nullopt` if at a goal, if @p from
+     *         has no recorded distance, or if no adjacent step is available.
      */
     [[nodiscard]] std::optional<Position> NextStep(const Position& from) const
     {

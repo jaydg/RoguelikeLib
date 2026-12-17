@@ -508,7 +508,7 @@ public:
     }
 
     /**
-     * @brief Clears the matrix, releasing element memory and resetting dimensions to (0, 0).
+     * @brief Erases all elements and resets dimensions to (0, 0), retaining capacity.
      */
     void clear() noexcept
     {
@@ -573,7 +573,9 @@ public:
      * @param diagonal When true, floods across all 8 directions; otherwise cardinal 4 directions.
      * @param gradient Value added per expansion step (e.g., +1 for distance transforms). 0 for uniform fill.
      * @param end Optional destination position. If set, stops as soon as @p end is reached.
-     * @return True if fill succeeded (or if @p end was reached when specified).
+     * @return True for an in-bounds start if no destination was specified or the
+     *         destination was reached. Cells already filled retain their new
+     *         values even if the destination is unreachable.
      */
     bool FloodFill(Position start, const T& value, bool diagonal = true, int gradient = 0, Position end = Position())
     {

@@ -37,51 +37,51 @@ import std;
 export namespace RL
 {
 
-// What the generator worked out, next to the tiles it set.
+/// Metadata returned by @ref CreateMultiRegion alongside the generated map.
 struct SMultiRegionInfo {
-    // The Voronoi regions the map was divided into
+    /// The Voronoi regions the map was divided into
     std::size_t regions = 0;
 
-    // The edges of the Delaunay triangulation: which region neighbours which
+    /// The edges of the Delaunay triangulation: which region neighbours which
     std::size_t adjacency = 0;
 
-    // The places of significance the generator laid out, in the shape the
-    // forest generator hands its clearings back in: the starting town, as
-    // the deepest cell of the town region, with that cell's distance to
-    // the region's edge as radius. Empty when no cell of the map belongs
-    // to the town region.
+    /// The places of significance the generator laid out, in the shape the
+    /// forest generator hands its clearings back in: the starting town, as
+    /// the deepest cell of the town region, with that cell's distance to
+    /// the region's edge as radius. Empty when no cell of the map belongs
+    /// to the town region.
     std::vector<SLocation> locations;
 
-    // The buildings, when they were asked for: 4–7 tiles along each side,
-    // including walls, with multiple houses where the town has room.
-    // The rectangle of each
-    // one's outer walls, corners included, with floor inside, and the
-    // position of its single door, a wall cell other than a corner. Every
-    // building stands wholly on its town, with a ring of open ground
-    // around it, so the door always opens onto walkable ground.
+    /// The buildings, when they were asked for: 4–7 tiles along each side,
+    /// including walls, with multiple houses where the town has room.
+    /// The rectangle of each
+    /// one's outer walls, corners included, with floor inside, and the
+    /// position of its single door, a wall cell other than a corner. Every
+    /// building stands wholly on its town, with a ring of open ground
+    /// around it, so the door always opens onto walkable ground.
     std::vector<SBuilding> buildings;
 
-    // Field entrances, facing the village and linked to its road network.
+    /// Field entrances, facing the village and linked to its road network.
     std::vector<Position> field_gates;
 
-    // Cultivable cells of each field region, excluding hedges, gates and roads.
+    /// Cultivable cells of each field region, excluding hedges, gates and roads.
     std::vector<std::vector<Position>> fields;
 
-    // The open grassland of each grass region: its walkable cells, as they
-    // are once the map is opened up and the roads laid, excluding the roads -
-    // a meadow, irregular as its region, for grazing, say.
+    /// The open grassland of each grass region: its walkable cells, as they
+    /// are once the map is opened up and the roads laid, excluding the roads -
+    /// a meadow, irregular as its region, for grazing, say.
     std::vector<std::vector<Position>> meadows;
 
-    // The difficulty of every cell: 0 in the town, 9 in the hardest
-    // region. Opening the map up afterwards (see WildernessOpenings)
-    // does not change it.
+    /// The difficulty of every cell: 0 in the town, 9 in the hardest
+    /// region. Opening the map up afterwards (see WildernessOpenings)
+    /// does not change it.
     CMatrix<int> difficulty;
 };
 
-// Configuration options for MultiRegion wilderness generation, including customizable biomes.
+/// Region count, settlement options, and terrain patterns for @ref CreateMultiRegion.
 struct SMultiRegionConfig {
-    int num_regions = 0;              ///< Number of regions (0 = automatic based on map area)
-    bool with_buildings = false;      ///< True to generate town buildings; false for uncultivated bogs
+    int num_regions = 0;              ///< Nonpositive for automatic sizing. Positive requests are clamped to [4, 800].
+    bool with_buildings = false;      ///< Adds town buildings and cultivated fields. Otherwise field regions become bogs.
     TerrainBiome forest_biome = SForestBiome{};     ///< Biome pattern used for forest regions
     TerrainBiome bog_biome = SBogBiome{};           ///< Biome pattern used for bog regions
     TerrainBiome hills_biome = SHillsBiome{};       ///< Biome pattern used for rolling hills
@@ -1585,27 +1585,21 @@ inline constexpr std::array<SOpening, 2> MultiRegionOpenings = {{
 
 inline constexpr auto& WildernessOpenings = MultiRegionOpenings;
 
-// Generate a wilderness over the whole map: seed points scattered at
-// random, every cell in the region of the point nearest to it, the
-// difficulties by flood fill over the Delaunay adjacency of the regions,
-// and the terrain of each region picked from its difficulty. The town sits
-// at difficulty 0, the hardest peaks at 9, and lakes and chasms go in only
-// where the passable regions stay connected.
-//
-// The shape of the algorithm is Andrew Doull's "Wilderness generation
-// using Voronoi diagrams", written for Unangband and published at
-// roguelikedeveloper.blogspot.com in July 2007.
-//
-// The tile types field, hedge, slope, mountain_rock, peak and chasm are registered the
-// first time this runs; a game that registered a type of one of those
-// names itself keeps its own.
-//
-// @param level   The map to fill. An empty one is left alone.
-// @param config  Wilderness configuration options (region count, biomes, etc.).
-//
-// @return The regions and their adjacency edges, the locations the
-// generator laid out - the starting town, as an SLocation of type
-// Town - the buildings, and the difficulty of every cell.
+/**
+ * @brief Fills a map with a configurable wilderness divided into Voronoi regions.
+ *
+ * Assigns difficulty from the starting town through the region adjacency graph
+ * and chooses terrain from that difficulty. It places lakes and chasms where
+ * the passable regions stay connected, then opens routes through permitted
+ * obstacles. Built-in wilderness tile definitions are registered if absent.
+ *
+ * Based on Andrew Doull’s wilderness generation using Voronoi diagrams for Unangband.
+ *
+ * @param[in,out] level Map to fill. An empty map is left alone.
+ * @param config Region count, settlement options, and terrain patterns.
+ * @return Region and adjacency counts, locations, buildings, field entrances,
+ *         cultivable cells, open grassland, and per-cell difficulty.
+ */
 SMultiRegionInfo CreateMultiRegion(CMap & level, const SMultiRegionConfig& config)
 {
     const int width = static_cast<int>(level.getWidth());
@@ -1642,24 +1636,15 @@ SMultiRegionInfo CreateMultiRegion(CMap & level, const SMultiRegionConfig& confi
     return info;
 }
 
-// Generates a wilderness map divided into multiple Voronoi regions using default biomes.
-//
-// The shape of the algorithm is Andrew Doull's "Wilderness generation
-// using Voronoi diagrams", written for Unangband and published at
-// roguelikedeveloper.blogspot.com in July 2007.
-//
-// @param level           The map to fill. An empty one is left alone.
-// @param num_regions     How many Voronoi regions to scatter, at least 4.
-// At 0 one region is asked for per 200 cells of the map, with at least 10.
-// Larger maps add regions instead of enlarging them.
-// @param with_buildings  Whether to fill the town with small buildings.
-// When false, agricultural field regions become uncultivated bogs.
-// Each side, including walls, is 4–7 tiles long; larger towns get more
-// buildings. Narrow plots that cannot hold a 4x4 building stay open.
-//
-// @return The regions and their adjacency edges, the locations the
-// generator laid out - the starting town, as an SLocation of type
-// Town - the buildings, and the difficulty of every cell.
+/**
+ * @brief Fills a map with a wilderness using the default terrain patterns.
+ * @param[in,out] level Map to fill. An empty map is left alone.
+ * @param num_regions Positive requests are clamped to [4, 800]. A nonpositive
+ *                    value requests one region per 200 tiles, with at least 10.
+ * @param with_buildings Enables town buildings and cultivated fields. Otherwise
+ *                       field regions become uncultivated bogs.
+ * @return Region counts and metadata as described in @ref SMultiRegionInfo.
+ */
 inline SMultiRegionInfo CreateMultiRegion(CMap & level, int num_regions = 0, bool with_buildings = false)
 {
     return CreateMultiRegion(level, SMultiRegionConfig{

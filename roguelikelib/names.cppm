@@ -68,6 +68,12 @@ import std;
 export namespace RL
 {
 
+/**
+ * @brief Generates names from overlapping tokens learned from examples.
+ *
+ * Training is case-insensitive and uses ASCII letters. Generated names use
+ * the current random stream and begin with a capital letter.
+ */
 class CNameGenerator
 {
 private:
@@ -180,9 +186,12 @@ private:
     }
 
 public:
-    // Splits a word into its tokens, its start marked with '<' and its end
-    // with '>': "Elizabeth" is "<el", "li", "iz", "za", "ab", "be", "eth>".
-    // A word of anything but the letters A to Z has none.
+    /**
+     * @brief Splits a word into overlapping lowercase tokens.
+     * @param word Word of ASCII letters, in either case.
+     * @return Tokens with `<` marking the start and `>` marking the end.
+     *         An empty result means the word could not be tokenized.
+     */
     [[nodiscard]] static std::vector<std::string> Tokenize(std::string_view word)
     {
         std::vector<std::string> texts;
@@ -194,8 +203,11 @@ public:
         return texts;
     }
 
-    // Learns the tokens of a word, which counts only if it is made of the
-    // letters A to Z. Returns whether it did.
+    /**
+     * @brief Learns one word, increasing the weights of its tokens.
+     * @param word Word of ASCII letters, in either case.
+     * @return True if the word yielded tokens and was added to the training data.
+     */
     bool AddWord(std::string_view word)
     {
         const auto found = Split(word);
@@ -218,8 +230,11 @@ public:
         return true;
     }
 
-    // Learns every word of a text: runs of the letters A to Z, between
-    // anything else. Returns how many there were.
+    /**
+     * @brief Learns from each run of ASCII letters in a text.
+     * @param text Training text. Other characters separate words.
+     * @return Number of words accepted, including repeated occurrences.
+     */
     std::size_t AddWords(std::string_view text)
     {
         std::size_t added = 0;
@@ -246,12 +261,14 @@ public:
         return added;
     }
 
-    // Makes a name of between `min_tokens` and `max_tokens` tokens, and no
-    // longer than `max_length` letters, capitalised. The original was
-    // limited by its buffer of 256 characters; 30 letters are more than
-    // enough for a name. Nothing if no attempt
-    // came out within those limits, which can happen; see above. Throws if
-    // there cannot be such a name.
+    /**
+     * @brief Generates a capitalized name from the trained tokens.
+     * @param min_tokens Minimum number of tokens, inclusive.
+     * @param max_tokens Maximum number of tokens, inclusive.
+     * @param max_length Maximum number of letters in the name.
+     * @return A name, or `std::nullopt` if no attempt met the constraints.
+     * @throws std::invalid_argument If @p min_tokens is zero or exceeds @p max_tokens.
+     */
     [[nodiscard]] std::optional<std::string> Generate(std::size_t min_tokens, std::size_t max_tokens,
                                                       std::size_t max_length = 30) const
     {
@@ -296,13 +313,13 @@ public:
         return std::nullopt;
     }
 
-    // How many words have been learned
+    /// Returns the number of accepted training words, including repeated occurrences.
     [[nodiscard]] std::size_t getWordCount() const
     {
         return words;
     }
 
-    // How many different tokens they had
+    /// Returns the number of distinct learned tokens.
     [[nodiscard]] std::size_t getTokenCount() const
     {
         return tokens.size();

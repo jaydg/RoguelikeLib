@@ -64,8 +64,9 @@ struct SCellState {
  * including @p end (the @p start coordinate itself is excluded).
  *
  * Features and performance optimizations:
- * - **Generational Scratchpad:** Employs a thread-local flat vector with 32-bit search IDs,
- *   achieving zero heap allocation per search after initial warmup.
+ * - **Generational Scratchpad:** Reuses a thread-local grid and marks its entries with
+ *   search IDs. Each search constructs its own open queue. The queue and output
+ *   vector may allocate as they grow.
  * - **Chebyshev / Manhattan Heuristics:** Automatically switches between Chebyshev distance
  *   (@f$\max(|dx|, |dy|)@f$) when diagonal movement is enabled and Manhattan distance
  *   (@f$|dx| + |dy|@f$) when restricted to 4 cardinal directions.
@@ -80,8 +81,10 @@ struct SCellState {
  * @param[out] path Output vector where the resulting sequence of steps is written.
  *                  Cleared prior to searching. If @p start equals @p end, returns true
  *                  with @p path left empty.
- * @param diagonals If true, permits 8-directional movement (cardinal + diagonal);
- *                  if false, restricts movement to 4 cardinal directions. Defaults to true.
+ * @param diagonals If true (the default), allows eight directions at unit cost and
+ *                  checks only the destination tile of a diagonal step. Diagonal
+ *                  steps can pass between blocked side cells. If false, allows
+ *                  only the four cardinal directions.
  * @return True if a valid path exists from @p start to @p end (or if @p start == @p end);
  *         false if no path exists or either coordinate is outside map bounds.
  *

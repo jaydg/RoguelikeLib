@@ -40,9 +40,9 @@ using Transparency = std::function<bool(std::size_t x, std::size_t y)>;
  * (<a href="http://www.adammil.net/blog/v125_Roguelike_Vision_Algorithms.html">Roguelike Vision Algorithms</a>).
  *
  * Key characteristics:
- * - **Symmetric Line-of-Sight:** Guarantees reciprocal visibility between clear tiles (if A sees B, B sees A).
+ * - **Directional Visibility:** Visibility between two transparent cells can differ depending on which is the origin.
  * - **Sub-tile Precision:** Uses exact rational slopes (@f$\frac{Y}{X}@f$) without floating-point rounding errors,
- *   treating tiles with inner wall diamonds and corner bevels to avoid diagonal beam leaks or corner artifacts.
+ *   using inner wall diamonds and corner bevels when evaluating obstructions.
  * - **Circular Euclidean Horizon:** Uses Euclidean squared distance (@f$x^2 + y^2 \le r^2@f$) to bound
  *   visibility into a natural circle, or unbounded vision across the whole grid when passed a negative radius.
  * - **Flexible Transparency Providers:** Can sample directly from a @ref CMap (via @ref CTile::isTransparent)
@@ -348,8 +348,10 @@ public:
      * @brief Constructs a field of view grid matching the dimensions of a map.
      *
      * Samples transparency directly from the map's tiles using @ref CTile::isTransparent().
+     * Keep the map alive while using this field of view. If the map dimensions change,
+     * construct a new field of view for the new size.
      *
-     * @param a_map Pointer to the map whose tile grid is used for line-of-sight checks.
+     * @param a_map Non-null pointer to the map used for line-of-sight checks.
      */
     explicit CFOV(const CMap *a_map)
         : CMatrix<bool>(a_map->getSize(), false), map(a_map)
@@ -374,12 +376,12 @@ public:
      * Clears previous visibility results (resetting all cells to `false`), marks the
      * origin as visible, and casts recursive shadow cones through all 8 octants.
      *
-     * If @p start is outside the matrix boundaries, the method returns immediately
-     * without modifying visibility.
+     * If @p start is outside the matrix boundaries, all cells are left invisible.
      *
      * @param start Center vantage point coordinates.
      * @param radius Maximum view distance in cells. If negative, visibility is unbounded
-     *               (limited only by the grid boundaries and line-of-sight obstacles).
+     *               (limited only by the grid boundaries and line-of-sight obstacles). Use -1
+     *               for unlimited range. The square of the supplied radius must fit in an int.
      */
     void Calculate(const Position& start, int radius)
     {

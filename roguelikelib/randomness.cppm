@@ -86,13 +86,23 @@ float Canonical()
 // Public API (exported)
 export {
 
-    // Thread-affine, nestable binding over an explicitly owned engine. Existing
-    // Random/Shuffle/name-generation callers automatically use this engine.
-    // An engine can migrate between threads between scopes, never concurrently.
+    /**
+     * @brief Binds a caller-owned random engine to the current thread for this scope.
+     *
+     * The random helpers, shuffling, and name generation use the bound engine.
+     * Destruction restores the previous binding, so bindings can be nested.
+     * Keep the engine alive for the entire binding and create and destroy the
+     * binding on the same thread. An engine can move between threads between
+     * scopes. Concurrent access to the same engine requires synchronization.
+     *
+     * Without a binding, calls use a shared engine. Bind a separate engine per
+     * thread when making concurrent calls to the random helpers.
+     */
     class CScopedRandomBinding
     {
         Xoshiro256PlusPlus* previous;
     public:
+        /// @param engine Random engine to use until this binding is destroyed.
         explicit CScopedRandomBinding(Xoshiro256PlusPlus& engine) noexcept
             : previous(std::exchange(bound_rng, &engine)) {}
         ~CScopedRandomBinding() { bound_rng = previous; }
@@ -117,7 +127,7 @@ export {
     }
 
     /**
-     * @brief Seeds the generator from a non-deterministic hardware entropy source (`std::random_device`).
+     * @brief Seeds the generator using `std::random_device`.
      *
      * @return The 32-bit seed value drawn from entropy, allowing it to be logged
      *         and passed to @ref InitRandomness(const std::uint64_t) to reproduce the run.
@@ -170,10 +180,11 @@ export {
     }
 
     /**
-     * @brief Generates a uniformly distributed pseudo-random integer in the half-open range `[0, limit)`.
+     * @brief Draws an integer uniformly from the half-open range `[0, limit)`.
      *
-     * @param limit Upper exclusive bound. If 0, returns 0.
-     * @return Random integer in `[0, limit - 1]`.
+     * @param limit Exclusive upper bound. For a nonzero bound, `limit - 1`
+     *              must be representable as `unsigned`.
+     * @return The sampled integer, or 0 if @p limit is zero.
      */
     unsigned Random(const std::size_t limit)
     {
@@ -187,9 +198,11 @@ export {
     /**
      * @brief Generates a uniformly distributed pseudo-random integer in the half-open range `[min, max)`.
      *
-     * @param min Lower inclusive bound.
-     * @param max Upper exclusive bound.
-     * @return Random integer in `[min, max - 1]`. If `min == max`, returns `min`.
+     * @param min Inclusive lower bound. Must be less than or equal to @p max.
+     * @param max Exclusive upper bound. If `min < max`, `max - 1` must be
+     *            representable as `unsigned`.
+     * @return An integer in `[min, max)`. Equal bounds return @p min, which
+     *         must be representable as `unsigned`.
      */
     unsigned RandomBetween(const std::size_t min, const std::size_t max)
     {
@@ -201,11 +214,16 @@ export {
     }
 
     /**
-     * @brief Generates a uniformly distributed floating-point number in the half-open range `[min, max)`.
+     * @brief Scales a random float in `[0, 1)` to the requested bounds.
      *
-     * @param min Lower inclusive bound (defaults to 0.0f).
-     * @param max Upper exclusive bound (defaults to 1.0f).
-     * @return Random float in `[min, max)`.
+     * Floating-point arithmetic can round the scaled result to @p max,
+     * for example when the bounds are adjacent representable floats.
+     * With the default bounds, the result stays in `[0, 1)`.
+     *
+     * @param min Finite lower bound (defaults to 0.0f).
+     * @param max Finite upper bound (defaults to 1.0f). Must be greater than or equal
+     *            to @p min, with a finite difference.
+     * @return The scaled float. Equal bounds return that value.
      */
     float RandomFloat(float min = 0.0, float max = 1.0)
     {
