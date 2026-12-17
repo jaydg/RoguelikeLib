@@ -2223,9 +2223,9 @@ public:
 
     /// A name written on a map, drawn while the layer under the cells is
     /// (SetLayer()) or a picture (SetPictures()): one line, centred on the
-    /// point (`x`, `y`) of the window's pixels, in the windows' font and a
-    /// dark glow, kept within `within`.
-    void Label(float x, float y, std::string_view markup, const SDL_FRect& within)
+    /// point (`x`, `y`) of the window's pixels - or beginning at it, `from`
+    /// it - in the windows' font and a dark glow, kept within `within`.
+    void Label(float x, float y, std::string_view markup, const SDL_FRect& within, bool from = false)
     {
         if (ui == nullptr || markup.empty()) {
             return;
@@ -2233,7 +2233,7 @@ public:
 
         const float wide = Measure(markup);
         const auto line_height = static_cast<float>(cell_height);
-        const float left = std::max(within.x, std::min(x - wide / 2, within.x + within.w - wide));
+        const float left = std::max(within.x, std::min(from ? x : x - wide / 2, within.x + within.w - wide));
         const float top = std::max(within.y, std::min(y - line_height / 2, within.y + within.h - line_height));
         SDL_Rect clipped{};
         const bool clipping = SDL_RenderClipEnabled(renderer) && SDL_GetRenderClipRect(renderer, &clipped);
