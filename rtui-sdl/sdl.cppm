@@ -2179,6 +2179,44 @@ public:
         pictures = std::move(draw);
     }
 
+    /// Words said aloud over someone's head, drawn while the layer under
+    /// the cells is (SetLayer()): wrapped to a narrow column, each line
+    /// centred over the point (`x`, `y`) of the window's pixels, the last
+    /// standing on it, in the windows' font and a dark glow. All of it
+    /// stays within `within`, shifted in from its sides, and down from its
+    /// top where there is no room above the point.
+    void Speech(float x, float y, std::string_view markup, const SDL_FRect& within)
+    {
+        if (ui == nullptr || markup.empty()) {
+            return;
+        }
+
+        const auto margin = static_cast<float>(cell_width);
+        const float column = std::min(20.0F * static_cast<float>(cell_width), within.w - 2 * margin);
+
+        if (column <= 0) {
+            return;
+        }
+
+        const std::vector<std::string> lines = Wrap(markup, column);
+        const auto line_height = static_cast<float>(cell_height);
+        const float high = static_cast<float>(lines.size()) * line_height;
+        const float top = std::max(within.y + margin, std::min(y - high - line_height / 4, within.y + within.h - margin - high));
+        // each line clipped to itself, then what was clipped to before again
+        SDL_Rect clipped{};
+        const bool clipping = SDL_RenderClipEnabled(renderer) && SDL_GetRenderClipRect(renderer, &clipped);
+        glowing = true;
+
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            const float wide = Measure(lines[i]);
+            const float left = std::max(within.x + margin, std::min(x - wide / 2, within.x + within.w - margin - wide));
+            Text(left, top + static_cast<float>(i) * line_height, lines[i], wide + 1);
+        }
+
+        glowing = false;
+        SDL_SetRenderClipRect(renderer, clipping ? &clipped : nullptr);
+    }
+
     /// The cells drawn as glyphs again
     void ClearLayer()
     {
