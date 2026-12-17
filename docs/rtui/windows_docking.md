@@ -47,6 +47,7 @@ Use `windows.Tab(window, other)` to group windows docked to the same edge:
   - `windows.setAllowTabUndocking(false)` prevents users from dragging a docked tab's title out of its group.
   - `windows.setAllowTabClosing(false)` hides close buttons on tab-grouped windows.
 - **Resizing**: Floating windows can use corner resize grips. Docked windows resize via their borders. Docked windows can shrink across their dock edge while preserving the tab group.
+- **Attached Windows**: `windows.Attach(window, host, side, size)` places `window` beside `host` on the requested `EDock` side (falling back to the opposite side if there is no room), aligned to `host`'s top or left edge. The attached window keeps its requested `size` (clamped to the screen and shifted along the shared edge so it stays on-screen), is shown only while both windows are open, and raises `host` when clicked. Call `windows.Detach(window)` to make it float independently again.
 
 ---
 
@@ -155,6 +156,14 @@ Use `CPainter::Caption(const SRect& box, const SContent& content)` to lay
   of text in the windows' font over a blurred dark glow reaching a fifth of a
   row (at least 2 pixels) beyond the letters on every side so text stays
   readable over any underlying scene.
+
+### Pictures (`RL::SPicture`)
+
+In `rtui.content`, `RL::SPicture{name, framed}` reserves space for a named
+picture drawn by `RL::CSdlConsole::SetPictures()`. When `framed` is `true`,
+the picture fills the entire window within its frame rather than only the
+remaining content area, and the frame is drawn over it again so the frame clips
+the picture.
 
 ### Clickable Table Rows (`RL::STable::links`)
 

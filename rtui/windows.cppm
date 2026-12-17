@@ -1597,8 +1597,8 @@ public:
 
     // Attaches a window to another, beside it on the side given, left or
     // right - on the other side where there is no room -, top or bottom:
-    // `size` wide and high, frame included, no longer or higher than the
-    // other along their common side. It is laid out there as long as both
+    // `size` wide and high, frame included, aligned to its top or left edge
+    // and kept within the screen. It is laid out there as long as both
     // are open, and a press on it raises the other.
     void Attach(CWindow& window, CWindow& to, EDock side, Size size)
     {

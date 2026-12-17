@@ -148,3 +148,7 @@ int main(int argc, char** argv) {
 
 Build with the same Xmake commands as the terminal project. Run the program
 with `xmake run MyTerminalApp /path/to/monospace.ttf`.
+
+When polling input, `CSdlConsole::ReadKey()` drains pending SDL events and
+coalesces consecutive mouse moves or drags with the same button into the latest
+position while keeping button presses and key events in order.
