@@ -447,6 +447,24 @@ void TestAttachedWindows()
     manager.Draw(screen);
     Check(screen.At(55, 8).glyph == U'p', "raised with the other, it is drawn over the rest");
 
+    // Larger than the other, it keeps its size, beside the other from its
+    // top, or as near it as the screen has room for
+    {
+        RL::CWindowManager tall;
+        CTestWindow low("Low", Rect(30, 3, 40, 4), U'l');
+        CTestWindow beside("Beside", Rect(0, 0, 10, 5), U'b');
+        tall.Open(low);
+        tall.Attach(beside, low, EDock::Left, RL::Size(12, 10));
+        tall.Open(beside);
+        static_cast<void>(tall.Layout(area));
+        Check(beside.getFrame() == Rect(18, 3, 12, 10), "an attached window taller than the other keeps its height");
+
+        DragFromTo(tall, 40, 3, 40, 19);
+        static_cast<void>(tall.Layout(area));
+        Check(low.getFrame().corner.y == 19 && beside.getFrame() == Rect(18, 14, 12, 10),
+              "low on the screen, it is raised as far as it must be to fit");
+    }
+
     // With the other closed, it is not shown
     manager.Close(talk);
     static_cast<void>(manager.Layout(area));

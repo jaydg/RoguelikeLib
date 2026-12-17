@@ -1189,8 +1189,9 @@ private:
     }
 
     // Where a window attached to another is laid out: beside it, on its
-    // side if there is room, else on the other; nowhere if the other is not
-    // open or not shown
+    // side if there is room, else on the other, at its top or left edge, as
+    // large as asked - larger than the other, if it is - kept within the
+    // screen; nowhere if the other is not open or not shown
     [[nodiscard]] SRect Beside(const CWindow& window) const
     {
         const CWindow& to = *window.host;
@@ -1201,17 +1202,25 @@ private:
         }
 
         const bool across = window.host_side == EDock::Left || window.host_side == EDock::Right;
-        const std::size_t wide = across ? window.host_size.x : std::min(window.host_size.x, at.size.x);
-        const std::size_t high = across ? std::min(window.host_size.y, at.size.y) : window.host_size.y;
+        const std::size_t wide = across ? window.host_size.x : std::min(window.host_size.x, area.size.x);
+        const std::size_t high = across ? std::min(window.host_size.y, area.size.y) : window.host_size.y;
         const bool before_fits = across ? at.corner.x >= area.corner.x + wide : at.corner.y >= area.corner.y + high;
         const bool after_fits = across ? at.Right() + wide <= area.Right() : at.Bottom() + high <= area.Bottom();
         const bool before = window.host_side == EDock::Left || window.host_side == EDock::Top ? before_fits || !after_fits : !after_fits && before_fits;
 
+        // along the other's edge from its top or left, back within the
+        // screen where it would run off it
+        const auto along = [](std::size_t from, std::size_t length, std::size_t first, std::size_t end) {
+            return from + length > end ? std::max(first, end > length ? end - length : 0) : from;
+        };
+
         if (across) {
-            return {Position(before ? at.corner.x - std::min(wide, at.corner.x) : at.Right(), at.corner.y), Size(wide, high)};
+            return {Position(before ? at.corner.x - std::min(wide, at.corner.x) : at.Right(), along(at.corner.y, high, area.corner.y, area.Bottom())),
+                    Size(wide, high)};
         }
 
-        return {Position(at.corner.x, before ? at.corner.y - std::min(high, at.corner.y) : at.Bottom()), Size(wide, high)};
+        return {Position(along(at.corner.x, wide, area.corner.x, area.Right()), before ? at.corner.y - std::min(high, at.corner.y) : at.Bottom()),
+                Size(wide, high)};
     }
 
     void Press(CWindow& window, const SMouse& mouse, std::optional<std::chrono::steady_clock::time_point> now)
