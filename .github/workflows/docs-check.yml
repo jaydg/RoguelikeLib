@@ -27,6 +27,39 @@ jobs:
           (cat Doxyfile; printf '\nWARN_AS_ERROR = FAIL_ON_WARNINGS\n') | doxygen -
           test -s build/docs/html/index.html
 
+      - name: Check generated local assets
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import unquote, urlsplit
+
+          class AssetReferences(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.urls = set()
+
+              def handle_starttag(self, tag, attributes):
+                  attrs = dict(attributes)
+                  if tag in {"img", "script"} and attrs.get("src"):
+                      self.urls.add(attrs["src"])
+                  if tag == "link" and attrs.get("rel") in {"stylesheet", "icon"} and attrs.get("href"):
+                      self.urls.add(attrs["href"])
+
+          missing = set()
+          for page in Path("build/docs/html").rglob("*.html"):
+              references = AssetReferences()
+              references.feed(page.read_text(encoding="utf-8"))
+              for url in references.urls:
+                  target = urlsplit(url)
+                  if not target.scheme and not target.netloc and target.path:
+                      asset = page.parent / unquote(target.path)
+                      if not asset.is_file():
+                          missing.add(asset.resolve())
+          if missing:
+              raise SystemExit("Missing generated assets:\n" + "\n".join(map(str, sorted(missing))))
+          PY
+
       - name: Build the quickstarts from the published snippets
         run: |
           python3 - <<'PY'

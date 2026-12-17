@@ -147,8 +147,8 @@ xmake run demo-game
 
 ## Generating Documentation Locally
 
-Install Doxygen (the deployment workflow uses 1.16.1), Graphviz, a LaTeX
-distribution, and Ghostscript. Run these commands from the repository root:
+Install Doxygen 1.18.0 (the version used for deployment), Graphviz, LaTeX
+with `dvips` and the `newunicodechar` package, and Ghostscript. Run these commands from the repository root:
 
 ```sh
 mkdir -p build/docs
