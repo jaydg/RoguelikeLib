@@ -138,3 +138,33 @@ Windows can opt into scrollbar indicators and interactive mouse scrolling:
    - Dragging the thumb scrolls smoothly along the axis.
    - Clicking on the track pages towards that position.
    - Scrollbar tracks take precedence over border resizing, while corner resize grips remain accessible.
+
+---
+
+## Captions & Clickable Table Rows
+
+### Frameless Captions (`RL::CPainter::Caption`)
+
+Use `CPainter::Caption(const SRect& box, const SContent& content)` to lay
+`SContent` over whatever is already drawn without a frame or background panel
+(such as a message over a map):
+
+- **Cell Painter (`RL::CCellPainter`)**: Clears the rows covered by `box`, clips
+  to `box`, and paints the content in cells.
+- **SDL Pixel Painter (`RL::CSdlConsole::WindowPainter()`)**: Renders each run
+  of text in the windows' font over a blurred dark glow reaching a fifth of a
+  row (at least 2 pixels) beyond the letters on every side so text stays
+  readable over any underlying scene.
+
+### Clickable Table Rows (`RL::STable::links`)
+
+In `rtui.content`, `RL::STable` accepts an optional `links` vector
+(`std::vector<std::optional<std::string>>`) parallel to `rows`:
+
+- Entry `links[i]` sets the link identifier reported when row `i` is clicked.
+- Rows with `std::nullopt` or past the end of `links` are not clickable.
+- Both `RL::PaintCells()` and `RL::CSdlConsole` record an `RL::SHit` covering
+  the entire area where the row was drawn, including wrapped lines in the last
+  column. When `PaintCells()` renders a table with `links`, it lays out the
+  table row by row using the full table's column widths so each row's hit
+  rectangle is recorded accurately.

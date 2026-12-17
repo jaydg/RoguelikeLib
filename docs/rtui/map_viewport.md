@@ -78,3 +78,31 @@ void RenderGame(RL::CScreen& screen,
     }
 }
 ```
+
+---
+
+## SDL Pixel Layers, Speech & Map Labels
+
+When using `RL::CSdlConsole` with a custom pixel layer (`SetLayer()`) or
+picture callback (`SetPictures()`), you can draw readable text directly over
+the pixel scene in the windows' font and dark glow without altering the active
+SDL render clip rectangle:
+
+- **Spoken Words (`CSdlConsole::Speech`)**:
+  ```cpp
+  void Speech(float x, float y, std::string_view markup, const SDL_FRect& within);
+  ```
+  Draws `markup` while `SetLayer()` is active, wrapped to a narrow column (up
+  to 20 cells wide, inset by a 1-cell margin inside `within`). Each line is
+  centred horizontally over `(x, y)` in window pixels, with the last line
+  placed a quarter row above `y`. Lines are clamped inside `within` and
+  shifted down when there is not enough room above `y`.
+
+- **Map Labels (`CSdlConsole::Label`)**:
+  ```cpp
+  void Label(float x, float y, std::string_view markup, const SDL_FRect& within, bool from = false);
+  ```
+  Draws a single line of `markup` while `SetLayer()` or `SetPictures()` is
+  active, kept within `within`. By default the label is centred on `(x, y)` in
+  window pixels; pass `from = true` to start the text at `x` instead (for
+  example, legend labels placed beside their marks).

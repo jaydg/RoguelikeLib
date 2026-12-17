@@ -414,9 +414,9 @@ public:
 
     virtual void Popup(const SPopupLook& popup, const SContent& content) = 0;
 
-    // Text laid over what is drawn, in a box, without a frame or a ground
-    // of its own: kept readable by what the painter puts about its letters,
-    // such as a message over a map
+    /// Text laid over what is drawn, in a box, without a frame or a ground
+    /// of its own: kept readable by what the painter puts about its letters,
+    /// such as a message over a map
     virtual void Caption(const SRect& box, const SContent& content) = 0;
 };
 

@@ -70,6 +70,7 @@ RTUI components are exported as C++20 modules under the `rtui.*` hierarchy:
 | `rtui.terminal` | POSIX terminal lifecycle and raw input | `RL::CTerminal`, `RL::SKey` |
 | `rtui.screen` | Screen buffer and diff-based compositing | `RL::CScreen` |
 | `rtui.windows` | Docking window manager and window base | `RL::CWindowManager`, `RL::CWindow`, `RL::EWindowOptions` |
+| `rtui.content` | Structured window content and hit areas | `RL::SContent`, `RL::STable`, `RL::SParagraph`, `RL::SFlow`, `RL::SHit` |
 | `rtui.list` | Interactive selectable list window widget | `RL::CListWindow` |
 | `rtui.input` | Interactive text entry window widget | `RL::CInputWindow` |
 | `rtui.map` | Map viewport drawing and camera math | `RL::DrawMap()`, `RL::CameraOrigin()`, `RL::OnScreen()` |
