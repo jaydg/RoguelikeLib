@@ -1029,8 +1029,16 @@ private:
                 for (std::size_t index = 0; index < table->rows.size(); ++index) {
                     const auto& row = table->rows[index];
                     const std::optional<std::string> link = index < table->links.size() ? table->links[index] : std::nullopt;
+                    // the row chosen, every line of it, as a list shows
+                    // what is selected, and its anchor
+                    const bool chosen = table->chosen == index;
+                    const std::optional<std::size_t> anchor = chosen ? table->anchor : std::nullopt;
                     float x = area.x;
                     const auto top = RowAt(area, line);
+
+                    if (chosen && top) {
+                        Piece(art.selection, {area.x, *top, area.width, static_cast<float>(cell_height)});
+                    }
 
                     for (std::size_t column = 0; column < widths.size(); ++column) {
                         const SColumn& shape = table->columns[column];
@@ -1055,10 +1063,15 @@ private:
                     }
 
                     // a row clicked the whole width, each line of it
-                    for (const std::string& part : wrapped) {
+                    for (std::size_t part = 0; part < wrapped.size(); ++part) {
                         if (const auto y = RowAt(area, line)) {
-                            Text(end.right && wrapped.size() == 1 ? area.x + area.width - Measure(part) : x, *y, part, area.x + area.width - x);
-                            Hit(hits, {area.x, *y, area.width, static_cast<float>(cell_height)}, link, std::nullopt);
+                            if (chosen && part > 0) {
+                                Piece(art.selection, {area.x, *y, area.width, static_cast<float>(cell_height)});
+                            }
+
+                            Text(end.right && wrapped.size() == 1 ? area.x + area.width - Measure(wrapped[part]) : x, *y, wrapped[part],
+                                 area.x + area.width - x);
+                            Hit(hits, {area.x, *y, area.width, static_cast<float>(cell_height)}, link, anchor);
                         }
 
                         ++line;
@@ -1140,7 +1153,7 @@ private:
                     }
 
                     Text(x, *y, row->markup, area.x + area.width - x);
-                    Hit(hits, whole, row->link, std::nullopt);
+                    Hit(hits, whole, row->link, row->anchor);
                 }
 
                 ++line;

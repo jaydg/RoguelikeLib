@@ -119,6 +119,21 @@ void TestContent()
               hits[1].link == "three" && hits[1].area.corner == RL::Position(0, 3), "a table's rows are links where they were put");
     }
 
+    // A table's row chosen: inverse the whole width, every line of it, and
+    // found by its anchor; a row's anchor as well, without a link
+    {
+        RL::CScreen painted(RL::Size(6, 4));
+        std::vector<RL::SHit> hits;
+        RL::PaintCells(painted, {RL::Position(0, 0), painted.getSize()}, {
+            RL::STable{.columns = {{.cells = 2}, {}}, .rows = {{"a", "b"}, {"c", "de fg"}}, .chosen = 1, .anchor = 4},
+            RL::SRow{.markup = "h", .anchor = 5}
+        }, &hits);
+        Check(RL::tests::Row(painted, 1) == U"c de  " && RL::tests::Row(painted, 2) == U"  fg  " && painted.At(5, 1).inverse &&
+              painted.At(0, 2).inverse && !painted.At(5, 0).inverse && !painted.At(5, 3).inverse, "a table's row chosen, inverse");
+        Check(hits.size() == 2 && hits[0].anchor == 4 && hits[0].area == RL::SRect{RL::Position(0, 1), RL::Size(6, 2)} && !hits[0].link &&
+              hits[1].anchor == 5 && hits[1].area.corner == RL::Position(0, 3), "found by their anchors");
+    }
+
     // A part that scrolls: following its last row, back when scrolled, and
     // to an anchor asked for; its hits only where they show
     {

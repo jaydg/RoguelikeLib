@@ -43,11 +43,16 @@ struct SColumn {
 /// Rows of text in columns. The last column takes what room is left and
 /// wraps its text in it; the rows of its other columns stand by the first
 /// line of it. What clicking a row stands for, a link, row by row: a row
-/// past the end of them, or with none, stands for nothing.
+/// past the end of them, or with none, stands for nothing. The row chosen,
+/// if one is, shown inverse the whole width, every line of it, as a list
+/// shows what is selected; and a mark to find it by, an anchor, for a part
+/// that scrolls to bring it into sight.
 struct STable {
     std::vector<SColumn> columns;
     std::vector<std::vector<std::string>> rows;
     std::vector<std::optional<std::string>> links = {};
+    std::optional<std::size_t> chosen = std::nullopt;
+    std::optional<std::size_t> anchor = std::nullopt;
 };
 
 /// A list to choose from, which keeps what is selected and how far it is
@@ -88,13 +93,15 @@ struct SFlow {
 
 /// A row of text, cut off at the edge rather than wrapped: set in so many
 /// cells, or kept to the right edge; shown inverse the whole width, as
-/// chosen; and what clicking anywhere on it stands for.
+/// chosen; what clicking anywhere on it stands for; and a mark to find it
+/// by, an anchor.
 struct SRow {
     std::string markup;
     std::size_t indent = 0;
     bool right = false;
     bool highlight = false;
     std::optional<std::string> link = std::nullopt;
+    std::optional<std::size_t> anchor = std::nullopt;
 };
 
 /// A line to type in: a prompt, as markup; what is typed, as it is, in a
@@ -526,8 +533,8 @@ void PaintCells(CScreen& screen, const SRect& area, const SContent& content, std
             screen.Print(area.corner.x + x, area.corner.y + y, line->markup, 0, screen.getTextColour(), false, line->highlight,
                          area.size.x - x);
 
-            if (hits != nullptr && line->link) {
-                hits->push_back({{Position(area.corner.x, area.corner.y + y), Size(area.size.x, 1)}, line->link, std::nullopt, std::nullopt});
+            if (hits != nullptr && (line->link || line->anchor)) {
+                hits->push_back({{Position(area.corner.x, area.corner.y + y), Size(area.size.x, 1)}, line->link, line->anchor, std::nullopt});
             }
 
             ++y;
@@ -660,24 +667,34 @@ void PaintCells(CScreen& screen, const SRect& area, const SContent& content, std
             y = area.size.y;
         } else if (std::holds_alternative<SPicture>(block)) {
             y = area.size.y;
-        } else if (const auto* table = std::get_if<STable>(&block); table != nullptr && !table->links.empty()) {
-            // A table whose rows are clicked, row by row, to know where each
-            // was put: its columns are as wide alone as with the others
+        } else if (const auto* table = std::get_if<STable>(&block); table != nullptr && (!table->links.empty() || table->chosen)) {
+            // A table whose rows are clicked, or one of them chosen, row by
+            // row, to know where each was put: its columns are as wide
+            // alone as with the others
             for (std::size_t index = 0; index < table->rows.size() && y < area.size.y; ++index) {
                 const std::size_t top = y;
+                const bool chosen = table->chosen == index;
 
                 for (const std::string& line : LayOutCells(screen, {STable{table->columns, {table->rows[index]}, {}}}, area.size.x)) {
                     if (y >= area.size.y) {
                         break;
                     }
 
-                    screen.Print(area.corner.x, area.corner.y + y, line, 0, screen.getTextColour(), false, false, area.size.x);
+                    if (chosen) {
+                        for (std::size_t column = 0; column < area.size.x; ++column) {
+                            screen.Put(area.corner.x + column, area.corner.y + y, U' ', screen.getTextColour(), false, true);
+                        }
+                    }
+
+                    screen.Print(area.corner.x, area.corner.y + y, line, 0, screen.getTextColour(), false, chosen, area.size.x);
                     ++y;
                 }
 
-                if (hits != nullptr && index < table->links.size() && table->links[index] && y > top) {
-                    hits->push_back({{Position(area.corner.x, area.corner.y + top), Size(area.size.x, y - top)}, table->links[index],
-                                     std::nullopt, std::nullopt});
+                const std::optional<std::string> link = index < table->links.size() ? table->links[index] : std::nullopt;
+                const std::optional<std::size_t> anchor = chosen ? table->anchor : std::nullopt;
+
+                if (hits != nullptr && (link || anchor) && y > top) {
+                    hits->push_back({{Position(area.corner.x, area.corner.y + top), Size(area.size.x, y - top)}, link, anchor, std::nullopt});
                 }
             }
         } else {
