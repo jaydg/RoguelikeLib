@@ -33,6 +33,13 @@ private:
     std::size_t width = 0;
 
 protected:
+    // Brings what is marked with an anchor into sight the next time it is
+    // drawn, scrolled as little as will do
+    void Reveal(std::size_t anchor)
+    {
+        scroll.reveal = anchor;
+    }
+
     // The lines to show in cells, as markup the screen prints, wrapped to
     // a width: the content laid out. A window that lays its lines out
     // itself gives them here instead of its content, as windows did before

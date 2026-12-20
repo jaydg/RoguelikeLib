@@ -199,6 +199,9 @@ private:
     int cell_width = 0;
     int cell_height = 0;
 
+    // Content laid out only to know where its parts go, nothing drawn
+    bool measuring = false;
+
     // Each glyph rendered white, in regular and bold; null for one no font
     // has
     std::unordered_map<std::uint64_t, SDL_Texture*> glyphs;
@@ -704,6 +707,10 @@ private:
     // A piece drawn into a rectangle, its ends kept along its longer side
     void Piece(const SPieceArt& piece, const SDL_FRect& rect, Uint8 alpha = 255)
     {
+        if (measuring) {
+            return;
+        }
+
         SDL_Texture* texture = Image(piece.image);
 
         if (texture == nullptr || rect.w <= 0 || rect.h <= 0) {
@@ -874,6 +881,10 @@ private:
     // Text with markup on a row, from a pixel on, cut off at a width
     void Text(float x, float row_y, std::string_view markup, float width, bool bold = false, Uint8 alpha = 255)
     {
+        if (measuring) {
+            return;
+        }
+
         // a glow reaches beyond the row
         const int reach = glowing ? GlowReach() : 0;
         const SDL_Rect clip{static_cast<int>(x) - reach, static_cast<int>(row_y) - reach, static_cast<int>(std::max(0.0F, width)) + 1 + 2 * reach,
@@ -1339,11 +1350,21 @@ private:
                     CScroll& state = *scroll->state;
                     state.Lay(total, rows_left);
 
-                    // The anchor asked for brought into sight
+                    // The anchor asked for brought into sight: all of it laid
+                    // out, nothing drawn, to know which row it is on
                     if (state.reveal) {
                         std::vector<SHit> all;
+                        measuring = true;
                         Lay(scroll->content, {area.x, area.width, 0, total, 0, true}, &all);
-                        static_cast<void>(all);
+                        measuring = false;
+                        const auto found = std::ranges::find(all, state.reveal, &SHit::anchor);
+
+                        if (found != all.end()) {
+                            const std::size_t row = found->area.corner.y;
+                            const std::size_t first = state.getFirst();
+                            state.setFirst(row < first ? row : row >= first + rows_left ? row + 1 - std::max<std::size_t>(rows_left, 1) : first);
+                        }
+
                         state.reveal.reset();
                     }
 
@@ -1357,7 +1378,7 @@ private:
                 // In the room left below, drawn by the program
                 const std::size_t rows_left = area.rows > line - std::min(line, area.skip) ? area.rows - (line - std::min(line, area.skip)) : 0;
 
-                if (const auto y = RowAt(area, line); y && pictures && rows_left > 0) {
+                if (const auto y = RowAt(area, line); y && pictures && rows_left > 0 && !measuring) {
                     pictures(renderer, picture->name, picture->framed && framing ? *framing :
                              SDL_FRect{area.x, *y, area.width, static_cast<float>(rows_left * static_cast<std::size_t>(cell_height))});
                 }
