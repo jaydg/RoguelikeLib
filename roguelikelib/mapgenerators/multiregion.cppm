@@ -53,13 +53,18 @@ struct SMultiRegionInfo {
     std::vector<SLocation> locations;
 
     /// The buildings, when they were asked for: 4–7 tiles along each side,
-    /// including walls, with multiple houses where the town has room.
+    /// including walls, with multiple houses where the town has room; or,
+    /// if their sizes were given, those of them that fit, in that order.
     /// The rectangle of each
     /// one's outer walls, corners included, with floor inside, and the
     /// position of its single door, a wall cell other than a corner. Every
     /// building stands wholly on its town, with a ring of open ground
     /// around it, so the door always opens onto walkable ground.
     std::vector<SBuilding> buildings;
+
+    /// Of each building, if their sizes were given, which of the sizes it
+    /// was built at, by its place among them.
+    std::vector<std::size_t> sized;
 
     /// Field entrances, facing the village and linked to its road network.
     std::vector<Position> field_gates;
@@ -82,6 +87,10 @@ struct SMultiRegionInfo {
 struct SMultiRegionConfig {
     int num_regions = 0;              ///< Nonpositive for automatic sizing. Positive requests are clamped to [4, 800].
     bool with_buildings = false;      ///< Adds town buildings and cultivated fields. Otherwise field regions become bogs.
+    /// The sizes of the town's buildings, walls included, if they are not
+    /// to be drawn: built in order, each either way round, each on the
+    /// first place it fits, no others; one that fits nowhere is left out.
+    std::vector<Size> building_sizes{};
     TerrainBiome forest_biome = SForestBiome{};     ///< Biome pattern used for forest regions
     TerrainBiome bog_biome = SBogBiome{};           ///< Biome pattern used for bog regions
     TerrainBiome hills_biome = SHillsBiome{};       ///< Biome pattern used for rolling hills
@@ -137,6 +146,9 @@ struct Region {
     // Small buildings wholly within the town region, with open ground
     // around each footprint. Large regions get more, never larger, houses.
     std::vector<SBuilding> buildings;
+
+    // Of each building, which of the sizes asked for it was built at
+    std::vector<std::size_t> sized;
 };
 
 // The tile types below are not among the library's builtin ones. They are
@@ -869,16 +881,8 @@ void CWilderness::PlaceTown(Region& region, std::size_t id)
         }
     }
     Shuffle(spots.begin(), spots.end());
-    for (auto spot : spots) {
+    auto build = [&](Position spot, int width, int height) {
         const int left = spot.x, top = spot.y;
-        int width = 4 + Random(4), height = 4 + Random(4);
-        if (!fits(left, top, width, height)) {
-            width = 4;
-            height = 4;
-            if (!fits(left, top, width, height)) {
-                continue;
-            }
-        }
         SBuilding building;
         building.corner1 = spot;
         building.corner2 = Position(left + width - 1, top + height - 1);
@@ -897,6 +901,37 @@ void CWilderness::PlaceTown(Region& region, std::size_t id)
             for (int x = left; x < left + width; ++x) {
                 occupied[Index(x, y)] = true;
             }
+        }
+    };
+    if (!config_.building_sizes.empty()) {
+        // The sizes asked for, in order, each on the first place it fits,
+        // either way round; those that fit nowhere left out
+        for (std::size_t index = 0; index < config_.building_sizes.size(); ++index) {
+            const int along = static_cast<int>(config_.building_sizes[index].x), across = static_cast<int>(config_.building_sizes[index].y);
+            const auto place = std::ranges::find_if(spots, [&](Position spot) {
+                return fits(spot.x, spot.y, along, across) || fits(spot.x, spot.y, across, along);
+            });
+            if (place == spots.end()) {
+                continue;
+            }
+            if (fits(place->x, place->y, along, across)) {
+                build(*place, along, across);
+            } else {
+                build(*place, across, along);
+            }
+            region.sized.push_back(index);
+        }
+    } else {
+        for (auto spot : spots) {
+            int width = 4 + Random(4), height = 4 + Random(4);
+            if (!fits(spot.x, spot.y, width, height)) {
+                width = 4;
+                height = 4;
+                if (!fits(spot.x, spot.y, width, height)) {
+                    continue;
+                }
+            }
+            build(spot, width, height);
         }
     }
     // Aim each entrance towards the closest neighbouring house. Choose
@@ -1561,6 +1596,7 @@ SWildernessInfo CWilderness::Apply(CMap & level) const
         }
 
         info.buildings.insert(info.buildings.end(), region.buildings.begin(), region.buildings.end());
+        info.sized.insert(info.sized.end(), region.sized.begin(), region.sized.end());
     }
 
     return info;

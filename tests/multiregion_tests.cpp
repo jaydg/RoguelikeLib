@@ -7,14 +7,14 @@ using RL::tests::Check;
 
 namespace
 {
-void CheckBuildings(const RL::CMap& map, const RL::SMultiRegionInfo& info)
+void CheckBuildings(const RL::CMap& map, const RL::SMultiRegionInfo& info, bool drawn = true)
 {
     bool bounded = true, faithful = true, clearance = true;
     std::vector<bool> occupied(map.getWidth() * map.getHeight());
     for (const auto& b : info.buildings) {
         const auto width = b.corner2.x - b.corner1.x + 1;
         const auto height = b.corner2.y - b.corner1.y + 1;
-        bounded &= width >= 4 && width <= 7 && height >= 4 && height <= 7;
+        bounded &= !drawn || (width >= 4 && width <= 7 && height >= 4 && height <= 7);
         faithful &= map.get(b.door).getType() == "door_open";
         for (auto y = b.corner1.y; y <= b.corner2.y; ++y) {
             for (auto x = b.corner1.x; x <= b.corner2.x; ++x) {
@@ -111,6 +111,36 @@ void TestVoronoiScale()
     const auto huge_info = RL::CreateVoronoiWilderness(huge);
     Check(huge_info.regions == 450, "automatic segmentation continues beyond the old 400-region ceiling");
 
+}
+
+// A town built of the buildings asked for: those that fit, in order, each
+// either way round, and which of them each is
+void TestMultiRegionSizes()
+{
+    // the third larger than any town
+    const std::vector<RL::Size> sizes{{9, 6}, {7, 4}, {90, 60}, {6, 5}, {5, 4}, {8, 4}, {7, 4}, {6, 4}, {5, 4}};
+    bool some = false, faithful = true, skipped = true;
+
+    for (unsigned seed = 0; seed < 6; ++seed) {
+        RL::InitRandomness(seed);
+        RL::CMap map(RL::Size(120, 80));
+        const auto info = RL::CreateMultiRegion(map, {.num_regions = 4, .with_buildings = true, .building_sizes = sizes});
+        some |= info.buildings.size() > 1 && std::ranges::any_of(info.sized, [](std::size_t index) { return index > 2; });
+        skipped &= std::ranges::find(info.sized, std::size_t{2}) == info.sized.end();
+        faithful &= info.buildings.size() <= sizes.size() && info.sized.size() == info.buildings.size() &&
+                    std::ranges::is_sorted(info.sized) && std::ranges::adjacent_find(info.sized) == info.sized.end();
+
+        for (std::size_t i = 0; faithful && i < info.buildings.size(); ++i) {
+            const auto& b = info.buildings[i];
+            const auto& asked = sizes[info.sized[i]];
+            const RL::Size built(b.corner2.x - b.corner1.x + 1, b.corner2.y - b.corner1.y + 1);
+            faithful &= built == asked || built == RL::Size(asked.y, asked.x);
+        }
+
+        CheckBuildings(map, info, false);
+    }
+
+    Check(some && faithful && skipped, "a town is built of the sizes asked for that fit, in order, each either way round");
 }
 
 void TestVoronoiBogs()

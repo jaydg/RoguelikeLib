@@ -16,6 +16,7 @@ void TestNames();
 void TestGrowthTown();
 void TestVoronoiScale();
 void TestVoronoiBogs();
+void TestMultiRegionSizes();
 void TestVoronoiChasms();
 void TestVoronoiFields();
 void TestWindingRoad();
@@ -77,6 +78,7 @@ int main(int argc, char* argv[])
         {"VoronoiFields", TestVoronoiFields},
         {"MultiRegionScale", TestVoronoiScale},
         {"MultiRegionBogs", TestVoronoiBogs},
+        {"MultiRegionSizes", TestMultiRegionSizes},
         {"MultiRegionChasms", TestVoronoiChasms},
         {"MultiRegionFields", TestVoronoiFields},
         {"WindingRoad", TestWindingRoad},
