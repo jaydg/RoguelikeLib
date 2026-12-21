@@ -48,11 +48,15 @@ void TownRoad(CMap& map, Position from, Position to, int radius = 0)
  * @param number_of_buildings Maximum number of buildings to place. The layout may fit fewer.
  * @param[out] town_gates Optional vector, cleared before use and filled with map-local
  *                        corridor positions at the rampart openings.
+ * @param narrowest_room The narrowest a building may be inside, in cells. At 1, narrow
+ *                       sheds with a room one cell wide fill back plots too small for a
+ *                       house; at 3, only houses are built, and such plots stay open.
  * @return Buildings with inclusive wall corners and street-facing doors.
  */
 export std::vector<SBuilding> CreateGrowthTown(CMap& map, const TerrainBiome& surrounding_biome,
                                               std::size_t number_of_buildings = 80,
-                                              std::vector<Position>* town_gates = nullptr)
+                                              std::vector<Position>* town_gates = nullptr,
+                                              std::size_t narrowest_room = 1)
 {
     if (town_gates) {
         town_gates->clear();
@@ -367,7 +371,7 @@ export std::vector<SBuilding> CreateGrowthTown(CMap& map, const TerrainBiome& su
             // A generated home needs room for its hearth, a bed, and one
             // clear tile. Buildings with a single interior cell cannot be
             // furnished as homes and should not be stamped into the town.
-            if ((w - 1) * (h - 1) < 3) {
+            if ((w - 1) * (h - 1) < 3 || static_cast<std::size_t>(std::min(w, h) - 1) < narrowest_room) {
                 continue;
             }
             const int frontage_length = frontage.dx == 0 ? w : h;
@@ -546,11 +550,13 @@ export std::vector<SBuilding> CreateGrowthTown(CMap& map, const TerrainBiome& su
  * @param number_of_buildings Maximum number of buildings to place.
  * @param[out] town_gates Optional vector, cleared before use and filled with map-local
  *                        corridor positions at the rampart openings.
+ * @param narrowest_room The narrowest a building may be inside, in cells (see above).
  * @return Buildings with inclusive wall corners and street-facing doors.
  */
 export inline std::vector<SBuilding> CreateGrowthTown(CMap& map, std::size_t number_of_buildings = 80,
-                                                     std::vector<Position>* town_gates = nullptr)
+                                                     std::vector<Position>* town_gates = nullptr,
+                                                     std::size_t narrowest_room = 1)
 {
-    return CreateGrowthTown(map, SSolidBiome{"grass"}, number_of_buildings, town_gates);
+    return CreateGrowthTown(map, SSolidBiome{"grass"}, number_of_buildings, town_gates, narrowest_room);
 }
 } // namespace RL

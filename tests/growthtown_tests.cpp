@@ -287,6 +287,17 @@ void TestGrowthTown()
             CheckTown(varied, buildings);
         }
     }
+    // With the narrowest room three cells, no narrow sheds: every building
+    // at least three cells wide inside, the town still sound
+    for (unsigned seed = 0; seed < 10; ++seed) {
+        RL::InitRandomness(seed);
+        RL::CMap housed(RL::Size(120, 70));
+        const auto buildings = RL::CreateGrowthTown(housed, 1000, nullptr, 3);
+        CheckTown(housed, buildings);
+        Check(!buildings.empty() && std::ranges::all_of(buildings, [](const RL::SBuilding& building) {
+            return std::min(building.corner2.x - building.corner1.x, building.corner2.y - building.corner1.y) >= 4;
+        }), "with the narrowest room three cells, every building is a house");
+    }
     RL::InitRandomness(42);
     RL::CreateGrowthTown(map, 4);
     const auto snapshot = Snapshot(map);
