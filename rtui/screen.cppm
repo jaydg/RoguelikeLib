@@ -6,7 +6,9 @@
 //
 // Text can carry its colours as markup: "<#ffd24a>" switches to a colour
 // given outright, "<name>" to one registered with RegisterTag(), and "<<"
-// is a literal '<'. Anything else in angle brackets stays as written. Text
+// is a literal '<'. A registered tag may also set its text in italics,
+// which those who draw it in a font can honour (ForEachRun()); in cells it
+// is its colour alone. Anything else in angle brackets stays as written. Text
 // with markup is wrapped to a width between words, keeping its colour
 // across the breaks.
 //
@@ -170,6 +172,7 @@ private:
     std::vector<SCell> cells;
     std::uint32_t text_colour = default_text_colour;
     std::map<std::string, std::uint32_t, std::less<>> tags;
+    std::set<std::string, std::less<>> italic_tags;
 
     // Where drawing goes; anything outside is dropped
     std::optional<SRect> clip;
@@ -223,17 +226,18 @@ private:
         return before;
     }
 
-    // Walks through text with markup and calls `put` with each glyph and
-    // the colour it is to be drawn in
+    // Walks through text with markup and calls `put` with each glyph, the
+    // colour it is to be drawn in, and whether in italics
     template <typename Put>
-    void ForEachGlyph(std::string_view markup, std::uint32_t rgb, Put&& put) const
+    void ForEachStyledGlyph(std::string_view markup, std::uint32_t rgb, Put&& put) const
     {
         std::size_t pos = 0;
+        bool italic = false;
 
         while (pos < markup.size()) {
             if (markup[pos] == '<') {
                 if (markup.substr(pos, 2) == "<<") {
-                    put(U'<', rgb);
+                    put(U'<', rgb, italic);
                     pos += 2;
                     continue;
                 }
@@ -241,8 +245,11 @@ private:
                 const std::size_t close = markup.find('>', pos + 1);
 
                 if (close != std::string_view::npos) {
-                    if (const auto tag = TagColour(markup.substr(pos + 1, close - pos - 1))) {
+                    const std::string_view name = markup.substr(pos + 1, close - pos - 1);
+
+                    if (const auto tag = TagColour(name)) {
                         rgb = *tag;
+                        italic = italic_tags.contains(name);
                         pos = close + 1;
                         continue;
                     }
@@ -250,9 +257,19 @@ private:
             }
 
             const SDecodedUTF8 decoded = DecodeUTF8(markup.substr(pos));
-            put(decoded.code_point, rgb);
+            put(decoded.code_point, rgb, italic);
             pos += decoded.length;
         }
+    }
+
+    // Walks through text with markup and calls `put` with each glyph and
+    // the colour it is to be drawn in
+    template <typename Put>
+    void ForEachGlyph(std::string_view markup, std::uint32_t rgb, Put&& put) const
+    {
+        ForEachStyledGlyph(markup, rgb, [&](char32_t glyph, std::uint32_t colour, bool) {
+            put(glyph, colour);
+        });
     }
 
     // Writes decimal digits of an unsigned integer and returns the pointer past them
@@ -339,14 +356,20 @@ public:
         return size;
     }
 
-    // Makes "<name>" in markup switch to a colour, or changes the colour
-    // of a tag registered before
-    void RegisterTag(std::string_view name, std::uint32_t rgb)
+    // Makes "<name>" in markup switch to a colour, and to italics or out
+    // of them, or changes the colour of a tag registered before
+    void RegisterTag(std::string_view name, std::uint32_t rgb, bool italic = false)
     {
         if (auto it = tags.find(name); it != tags.end()) {
             it->second = rgb;
         } else {
             tags.emplace(name, rgb);
+        }
+
+        if (italic) {
+            italic_tags.emplace(name);
+        } else if (const auto it = italic_tags.find(name); it != italic_tags.end()) {
+            italic_tags.erase(it);
         }
     }
 
@@ -363,26 +386,36 @@ public:
 
     // How many cells text with markup takes once printed
     // Walks through text with markup and calls `put` with each run of it in
-    // one colour, as UTF-8, and that colour: to draw it otherwise than in
-    // cells, in a font of any width, say
+    // one colour, as UTF-8, and that colour - and, if `put` takes it,
+    // whether it is in italics: to draw it otherwise than in cells, in a
+    // font of any width, say
     template <typename Put>
     void ForEachRun(std::string_view markup, std::uint32_t rgb, Put&& put) const
     {
         std::string run;
         std::uint32_t colour = rgb;
-
-        ForEachGlyph(markup, rgb, [&](char32_t glyph, std::uint32_t glyph_colour) {
-            if (glyph_colour != colour && !run.empty()) {
+        bool italic = false;
+        const auto flush = [&] {
+            if constexpr (std::invocable<Put&, std::string_view, std::uint32_t, bool>) {
+                put(std::string_view(run), colour, italic);
+            } else {
                 put(std::string_view(run), colour);
+            }
+        };
+
+        ForEachStyledGlyph(markup, rgb, [&](char32_t glyph, std::uint32_t glyph_colour, bool glyph_italic) {
+            if ((glyph_colour != colour || glyph_italic != italic) && !run.empty()) {
+                flush();
                 run.clear();
             }
 
             colour = glyph_colour;
+            italic = glyph_italic;
             run += EncodeUTF8(glyph);
         });
 
         if (!run.empty()) {
-            put(std::string_view(run), colour);
+            flush();
         }
     }
 

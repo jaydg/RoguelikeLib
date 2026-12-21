@@ -228,6 +228,9 @@ private:
     SWindowArt art;
     TTF_Font* ui = nullptr;
     TTF_Font* ui_bold = nullptr;
+    // the same set in italics, for markup that asks for them
+    TTF_Font* ui_italic = nullptr;
+    TTF_Font* ui_bold_italic = nullptr;
     std::vector<TTF_Font*> ui_fallbacks;
     std::map<std::filesystem::path, SDL_Texture*> images;
 
@@ -731,10 +734,18 @@ private:
         SDL_SetTextureAlphaMod(texture, 255);
     }
 
-    // A run of text, white, to be tinted
-    SDL_Texture* Run(std::string_view text, bool bold)
+    // The windows' font, bold or not, upright or in italics
+    [[nodiscard]] TTF_Font* UiFont(bool bold, bool italic) const
     {
-        std::string key = (bold ? "b" : "r") + std::string(text);
+        TTF_Font* upright = bold && ui_bold != nullptr ? ui_bold : ui;
+        TTF_Font* slanted = bold && ui_bold_italic != nullptr ? ui_bold_italic : ui_italic;
+        return italic && slanted != nullptr ? slanted : upright;
+    }
+
+    // A run of text, white, to be tinted
+    SDL_Texture* Run(std::string_view text, bool bold, bool italic = false)
+    {
+        std::string key = std::string(bold ? "b" : "r") + (italic ? "i" : "u") + std::string(text);
 
         if (const auto found = runs.find(key); found != runs.end()) {
             return found->second;
@@ -751,7 +762,7 @@ private:
         }
 
         SDL_Texture* texture = nullptr;
-        TTF_Font* font = bold && ui_bold != nullptr ? ui_bold : ui;
+        TTF_Font* font = UiFont(bold, italic);
 
         if (SDL_Surface* surface = TTF_RenderText_Blended(font, text.data(), text.size(), SDL_Color{255, 255, 255, 255})) {
             texture = SDL_CreateTextureFromSurface(renderer, surface);
@@ -771,9 +782,9 @@ private:
     // A dark glow about a run of text, to keep it readable over whatever is
     // under it: its letters blurred, darker the nearer them, as far as
     // GlowReach() beyond them on every side
-    SDL_Texture* Glow(std::string_view text, bool bold)
+    SDL_Texture* Glow(std::string_view text, bool bold, bool italic = false)
     {
-        std::string key = (bold ? "b" : "r") + std::string(text);
+        std::string key = std::string(bold ? "b" : "r") + (italic ? "i" : "u") + std::string(text);
 
         if (const auto found = glows.find(key); found != glows.end()) {
             return found->second;
@@ -790,7 +801,7 @@ private:
         }
 
         SDL_Texture* texture = nullptr;
-        TTF_Font* font = bold && ui_bold != nullptr ? ui_bold : ui;
+        TTF_Font* font = UiFont(bold, italic);
         SDL_Surface* letters = TTF_RenderText_Blended(font, text.data(), text.size(), SDL_Color{255, 255, 255, 255});
         SDL_Surface* rgba = letters != nullptr ? SDL_ConvertSurface(letters, SDL_PIXELFORMAT_RGBA32) : nullptr;
 
@@ -868,10 +879,10 @@ private:
     {
         float width = 0;
 
-        last.ForEachRun(markup, last.getTextColour(), [&](std::string_view text, std::uint32_t) {
+        last.ForEachRun(markup, last.getTextColour(), [&](std::string_view text, std::uint32_t, bool italic) {
             int w = 0;
             int h = 0;
-            TTF_GetStringSize(bold && ui_bold != nullptr ? ui_bold : ui, text.data(), text.size(), &w, &h);
+            TTF_GetStringSize(UiFont(bold, italic), text.data(), text.size(), &w, &h);
             width += static_cast<float>(w);
         });
 
@@ -891,8 +902,8 @@ private:
                             cell_height + 1 + 2 * reach};
         SDL_SetRenderClipRect(renderer, &clip);
 
-        last.ForEachRun(markup, last.getTextColour(), [&](std::string_view text, std::uint32_t colour) {
-            SDL_Texture* texture = Run(text, bold);
+        last.ForEachRun(markup, last.getTextColour(), [&](std::string_view text, std::uint32_t colour, bool italic) {
+            SDL_Texture* texture = Run(text, bold, italic);
 
             if (texture == nullptr) {
                 return;
@@ -904,7 +915,7 @@ private:
             // A faint dark edge first, below and to the right, which keeps
             // it apart from what shows through under it; or in a caption,
             // a dark glow all about it
-            if (SDL_Texture* glow = glowing ? Glow(text, bold) : nullptr) {
+            if (SDL_Texture* glow = glowing ? Glow(text, bold, italic) : nullptr) {
                 const SDL_FPoint around = SizeOf(glow);
                 const SDL_FRect about{at.x - static_cast<float>(reach), at.y - static_cast<float>(reach), around.x, around.y};
                 SDL_SetTextureAlphaMod(glow, alpha);
@@ -2007,6 +2018,24 @@ public:
                 }
             }
 
+            // each set in italics once, slanted by SDL_ttf where the font
+            // has none of its own
+            const auto slanted = [&](TTF_Font* upright) -> TTF_Font* {
+                TTF_Font* font = upright != nullptr ? TTF_CopyFont(upright) : nullptr;
+
+                if (font != nullptr) {
+                    TTF_SetFontStyle(font, TTF_STYLE_ITALIC);
+
+                    for (TTF_Font* fallback : ui_fallbacks) {
+                        TTF_AddFallbackFont(font, fallback);
+                    }
+                }
+
+                return font;
+            };
+            ui_italic = slanted(ui);
+            ui_bold_italic = slanted(ui_bold);
+
             if (ui != nullptr) {
                 painter.emplace(*this);
             }
@@ -2074,12 +2103,14 @@ private:
                 TTF_RemoveFallbackFont(ui, font);
             }
 
-            if (ui_bold != nullptr) {
-                TTF_RemoveFallbackFont(ui_bold, font);
+            for (TTF_Font* styled : {ui_bold, ui_italic, ui_bold_italic}) {
+                if (styled != nullptr) {
+                    TTF_RemoveFallbackFont(styled, font);
+                }
             }
         }
 
-        for (TTF_Font* font : {ui, ui_bold}) {
+        for (TTF_Font* font : {ui, ui_bold, ui_italic, ui_bold_italic}) {
             if (font != nullptr) {
                 TTF_CloseFont(font);
             }
@@ -2091,6 +2122,8 @@ private:
 
         ui = nullptr;
         ui_bold = nullptr;
+        ui_italic = nullptr;
+        ui_bold_italic = nullptr;
         ui_fallbacks.clear();
         painter.reset();
 

@@ -36,6 +36,28 @@ void TestScreen()
     Check(screen.Print(0, 1, "<#zzzzzz>") == 9, "a malformed colour stays as written");
     Check(screen.TextWidth("<key>Seed <#102030>42") == 7, "markup takes no room");
     Check(screen.TextWidth("ä♣") == 2, "a character in UTF-8 takes one cell");
+
+    // A tag in italics: runs split where it begins and ends, and a colour
+    // given outright, or another tag, sets the text upright again
+    screen.RegisterTag("foreign", 0x808080, true);
+    std::vector<std::tuple<std::string, std::uint32_t, bool>> runs;
+    screen.ForEachRun("a<foreign>bc<key>d<foreign>e<#102030>f", 0xABCDEF, [&](std::string_view text, std::uint32_t rgb, bool italic) {
+        runs.emplace_back(std::string(text), rgb, italic);
+    });
+    Check(runs == std::vector<std::tuple<std::string, std::uint32_t, bool>> {{"a", 0xABCDEF, false}, {"bc", 0x808080, true}, {"d", 0x123456, false},
+        {"e", 0x808080, true}, {"f", 0x102030, false}
+    }, "a tag registered in italics sets its runs in italics, the others upright");
+    std::size_t plain = 0;
+    screen.ForEachRun("a<foreign>b", 0xABCDEF, [&](std::string_view, std::uint32_t) {
+        ++plain;
+    });
+    Check(plain == 2, "and runs are split there for those who ask only their colour");
+    screen.RegisterTag("foreign", 0x808080);
+    runs.clear();
+    screen.ForEachRun("<foreign>b", 0xABCDEF, [&](std::string_view text, std::uint32_t rgb, bool italic) {
+        runs.emplace_back(std::string(text), rgb, italic);
+    });
+    Check(runs.size() == 1 && !std::get<2>(runs.front()), "registered again without, it is upright");
     screen.Clear();
 
     screen.Print(9, 1, "clipped");
