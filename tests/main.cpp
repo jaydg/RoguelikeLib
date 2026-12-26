@@ -22,6 +22,7 @@ void TestVoronoiFields();
 void TestWindingRoad();
 void TestRoadsWithBridges();
 void TestForestRoads();
+void TestRiverCourse();
 void TestMapStamp();
 void TestTownRoads();
 void TestSymmetricStructure();
@@ -84,6 +85,7 @@ int main(int argc, char* argv[])
         {"WindingRoad", TestWindingRoad},
         {"RoadsWithBridges", TestRoadsWithBridges},
         {"ForestRoads", TestForestRoads},
+        {"RiverCourse", TestRiverCourse},
         {"RiverlandRoads", TestForestRoads},
         {"MapStamp", TestMapStamp},
         {"TownRoads", TestTownRoads},

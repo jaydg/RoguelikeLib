@@ -456,6 +456,16 @@ constexpr std::array<SOpening, 3> ForestOpenings = {{
 };
 
 /**
+ * @brief The course and width of a main river of @ref CreateRiverland, where the caller decides them.
+ */
+struct SRiverCourse {
+    Position start;            ///< Where the river comes in; must be on the map.
+    Position end;              ///< Where it leaves, downstream.
+    double start_radius = 1.0; ///< Its radius at @ref start, in cells (see @ref PaintRiver).
+    double end_radius = 1.6;   ///< Its radius at @ref end, in cells.
+};
+
+/**
  * @brief Generates an organic wilderness landscape featuring meandering rivers, tributaries, clearings, and connecting roads.
  *
  * Roads link clearings across the wilderness, sharing trunks before branching.
@@ -471,6 +481,8 @@ constexpr std::array<SOpening, 3> ForestOpenings = {{
  * @param connect_clearings Whether to link the clearings with roads and trails at all (defaults to
  *        true); without them the clearings stand apart in the wilderness, for the caller to connect
  *        once it has placed what the roads should lead to.
+ * @param courses The courses of the first main rivers, one each; rivers beyond them run between
+ *        random places on two sides of the map.
  * @return Vector of @ref SLocation markers describing the generated clearings.
  */
 std::vector<SLocation> CreateRiverland(
@@ -480,7 +492,8 @@ std::vector<SLocation> CreateRiverland(
     std::size_t num_paths = 8,
     std::size_t num_rivers = 1,
     std::size_t num_streams = 8,
-    bool connect_clearings = true
+    bool connect_clearings = true,
+    std::span<const SRiverCourse> courses = {}
 )
 {
     RegisterBiomeTiles();
@@ -492,6 +505,12 @@ std::vector<SLocation> CreateRiverland(
     std::vector<Position> all_river_positions;
 
     for (std::size_t i = 0; i < num_rivers; ++i) {
+        if (i < courses.size()) {
+            const SRiverCourse& course = courses[i];
+            PaintRiver(map, GenerateRiverPath(map, course.start, course.end), course.start_radius, course.end_radius, 1 + Random(2), all_river_positions);
+            continue;
+        }
+
         Position start, end;
         std::size_t entry_side, exit_side;
         int attempts = 0;
@@ -807,7 +826,8 @@ inline std::vector<SLocation> CreateRiverland(
     std::size_t num_rivers = 1,
     std::size_t num_streams = 8,
     float vegetation_density = 0.6f,
-    bool connect_clearings = true
+    bool connect_clearings = true,
+    std::span<const SRiverCourse> courses = {}
 )
 {
     return CreateRiverland(
@@ -822,7 +842,8 @@ inline std::vector<SLocation> CreateRiverland(
         num_paths,
         num_rivers,
         num_streams,
-        connect_clearings
+        connect_clearings,
+        courses
     );
 }
 

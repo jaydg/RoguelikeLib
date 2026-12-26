@@ -343,3 +343,28 @@ void TestBiomes()
     }
 }
 
+void TestRiverCourse()
+{
+    const RL::Size size(120, 80);
+
+    for (unsigned seed = 0; seed < 8; ++seed) {
+        RL::CMap map(size);
+        RL::InitRandomness(seed);
+        const std::array courses{RL::SRiverCourse{RL::Position(30, 0), RL::Position(80, 79), 2.5, 3.0}};
+        RL::CreateRiverland(map, 0.3f, 0.02f, 3, 4, 1, 0, 0.3f, false, courses);
+        Check(map.get(30, 0).getType() == "water" && map.get(80, 79).getType() == "water", "a river runs from the start of its course to its end");
+        std::size_t narrowest = size.x;
+
+        for (std::size_t y = 0; y < size.y; ++y) {
+            std::size_t across = 0;
+
+            for (std::size_t x = 0; x < size.x; ++x) {
+                across += map.get(x, y).getType() == "water" ? 1 : 0;
+            }
+
+            narrowest = std::min(narrowest, across);
+        }
+
+        Check(narrowest >= 3, "a river as wide as its course asks is nowhere a stream");
+    }
+}
