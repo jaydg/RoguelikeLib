@@ -242,6 +242,17 @@ private:
     std::unordered_map<std::string, SDL_Texture*> glows;
     bool glowing = false;
 
+    // The title drawn last (Title()): its letters, white, and the glow about
+    // them, kept while it stays the same, at a size of its own
+    struct STitle {
+        std::string text;
+        float points = 0;
+        int reach = 0;
+        SDL_Texture* letters = nullptr;
+        SDL_Texture* glow = nullptr;
+    };
+    STitle titled;
+
     // A layer the program draws itself, under an area of cells, in place
     // of their glyphs: a map drawn in pictures rather than in characters
     std::optional<SRect> layer_cells;
@@ -800,13 +811,19 @@ private:
             glows.clear();
         }
 
+        SDL_Texture* texture = GlowOf(UiFont(bold, italic), text, GlowReach());
+        glows.emplace(std::move(key), texture);
+        return texture;
+    }
+
+    // Such a glow, of text in a font, reaching so far
+    SDL_Texture* GlowOf(TTF_Font* font, std::string_view text, int reach)
+    {
         SDL_Texture* texture = nullptr;
-        TTF_Font* font = UiFont(bold, italic);
         SDL_Surface* letters = TTF_RenderText_Blended(font, text.data(), text.size(), SDL_Color{255, 255, 255, 255});
         SDL_Surface* rgba = letters != nullptr ? SDL_ConvertSurface(letters, SDL_PIXELFORMAT_RGBA32) : nullptr;
 
         if (rgba != nullptr) {
-            const int reach = GlowReach();
             const int w = rgba->w + 2 * reach;
             const int h = rgba->h + 2 * reach;
             std::vector<float> alpha(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0.0F);
@@ -870,8 +887,19 @@ private:
             SDL_DestroySurface(letters);
         }
 
-        glows.emplace(std::move(key), texture);
         return texture;
+    }
+
+    // The title drawn last, gone
+    void DropTitle()
+    {
+        for (SDL_Texture* texture : {titled.letters, titled.glow}) {
+            if (texture != nullptr) {
+                SDL_DestroyTexture(texture);
+            }
+        }
+
+        titled = {};
     }
 
     // How wide text with markup is in the windows' font
@@ -2087,6 +2115,7 @@ private:
         }
 
         glows.clear();
+        DropTitle();
 
         if (canvas != nullptr) {
             SDL_DestroyTexture(canvas);
@@ -2320,6 +2349,77 @@ public:
         Text(left, top, markup, wide + 1);
         glowing = false;
         SDL_SetRenderClipRect(renderer, clipping ? &clipped : nullptr);
+    }
+
+    /// A title over the layer under the cells, drawn while it is
+    /// (SetLayer()): one line of plain text, large, `times` the size of the
+    /// windows' text - smaller if it would not fit - in the middle of
+    /// `within`, in the windows' font and a dark glow. The `share` of it,
+    /// from its left, from 0 to 1, is in the colour `reached`, the rest in
+    /// `ahead`: how far something waited for has come.
+    void Title(const SDL_FRect& within, std::string_view text, float share, std::uint32_t reached, std::uint32_t ahead, float times = 3)
+    {
+        if (ui == nullptr || text.empty()) {
+            return;
+        }
+
+        // as large as asked, and as fits with a tenth of the width free
+        float points = TTF_GetFontSize(ui) * times;
+        int wide = 0;
+        int high = 0;
+        TTF_GetStringSize(ui, text.data(), text.size(), &wide, &high);
+
+        if (const float room = within.w * 0.9F; static_cast<float>(wide) * times > room && wide > 0) {
+            points *= room / (static_cast<float>(wide) * times);
+        }
+
+        points = std::max(1.0F, std::floor(points));
+
+        if (titled.text != text || titled.points != points) {
+            DropTitle();
+            titled.text = text;
+            titled.points = points;
+            titled.reach = std::max(2, static_cast<int>(static_cast<float>(GlowReach()) * points / TTF_GetFontSize(ui)));
+
+            if (TTF_Font* font = TTF_CopyFont(ui)) {
+                TTF_SetFontSize(font, points);
+
+                if (SDL_Surface* surface = TTF_RenderText_Blended(font, text.data(), text.size(), SDL_Color{255, 255, 255, 255})) {
+                    titled.letters = SDL_CreateTextureFromSurface(renderer, surface);
+                    SDL_DestroySurface(surface);
+                }
+
+                titled.glow = GlowOf(font, text, titled.reach);
+                TTF_CloseFont(font);
+            }
+        }
+
+        if (titled.letters == nullptr) {
+            return;
+        }
+
+        const SDL_FPoint size = SizeOf(titled.letters);
+        const SDL_FRect at{std::floor(within.x + (within.w - size.x) / 2), std::floor(within.y + (within.h - size.y) / 2), size.x, size.y};
+
+        if (titled.glow != nullptr) {
+            const SDL_FPoint around = SizeOf(titled.glow);
+            const SDL_FRect about{at.x - static_cast<float>(titled.reach), at.y - static_cast<float>(titled.reach), around.x, around.y};
+            SDL_RenderTexture(renderer, titled.glow, nullptr, &about);
+        }
+
+        const float split = std::clamp(share, 0.0F, 1.0F) * size.x;
+        const auto part = [&](float from, float to, std::uint32_t colour) {
+            if (to <= from) {
+                return;
+            }
+
+            const SDL_FRect of{from, 0, to - from, size.y};
+            const SDL_FRect on{at.x + from, at.y, to - from, size.y};
+            SDL_SetTextureColorMod(titled.letters, static_cast<Uint8>(colour >> 16), static_cast<Uint8>(colour >> 8), static_cast<Uint8>(colour));
+            SDL_RenderTexture(renderer, titled.letters, &of, &on);
+        };
+        part(0, split, reached);
+        part(split, size.x, ahead);
     }
 
     /// The cells drawn as glyphs again
